@@ -66,7 +66,7 @@
 
 ## 5. データベース設計 (ER図仕様)
 
-* **ER_Diagram.md参照**
+* **[ER_Diagram.md](https://github.com/sekiis1-1/Ordering-and-Inventory-Management-System/blob/main/my_parts_app/ER_Diagram.md)参照**
 
 ## 6. 開発・運用ロードマップ
 

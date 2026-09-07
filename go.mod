@@ -1,4 +1,4 @@
-module example.com/my_project
+module my_parts_app
 
 go 1.27.1
 

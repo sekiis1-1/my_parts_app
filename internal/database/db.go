@@ -33,3 +33,10 @@ func InitDB(dbPath string) error {
 	fmt.Println("SQLiteデータベースへの接続に成功しました")
 	return nil
 }
+
+// CloseDB はデータベース接続を安全に閉じます（★ 追加）
+func CloseDB() {
+	if DB != nil {
+		DB.Close()
+	}
+}

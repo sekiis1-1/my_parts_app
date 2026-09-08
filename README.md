@@ -68,6 +68,8 @@
 
 * **[ER_Diagram.md](https://github.com/sekiis1-1/Ordering-and-Inventory-Management-System/blob/main/my_parts_app/ER_Diagram.md)参照**
 
+---
+
 ## 6. 開発・運用ロードマップ
 
 * **Phase 1: ローカル基本開発**
@@ -81,3 +83,9 @@
 * **Phase 4: 社内サーバー本番展開**
   * 運用対象PCへの配置、スタートアップ自動起動設定の適用。
   * 社内ネットワークからのアクセス導線確立および運用導入。
+
+---
+
+## 7. ディレクトリ構成 (図仕様)
+
+* **[directory_diagram.md]([https://github.com/sekiis1-1/Ordering-and-Inventory-Management-System/blob/main/my_parts_app/ER_Diagram.md](https://github.com/sekiis1-1/Ordering-and-Inventory-Management-System/blob/main/my_parts_app/directory_diagram.md))参照**

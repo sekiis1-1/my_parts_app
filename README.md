@@ -88,4 +88,4 @@
 
 ## 7. ディレクトリ構成 (図仕様)
 
-* **[directory_diagram.md]([https://github.com/sekiis1-1/Ordering-and-Inventory-Management-System/blob/main/my_parts_app/ER_Diagram.md](https://github.com/sekiis1-1/Ordering-and-Inventory-Management-System/blob/main/my_parts_app/directory_diagram.md))参照**
+* **[directory_diagram.md](https://github.com/sekiis1-1/Ordering-and-Inventory-Management-System/blob/main/my_parts_app/directory_diagram.md)参照**

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"my_parts_app" // ★ 追加: ルートの embed.go を読み込む
+	"my_parts_app/internal/backup"
 	"my_parts_app/internal/config"
 	"my_parts_app/internal/database"
 	"my_parts_app/internal/handler"
@@ -25,6 +26,8 @@ func main() {
 		log.Fatalf("DB初期化失敗: %v", err)
 	}
 	defer database.CloseDB()
+
+	backup.StartPeriodicBackup(database.DB, cfg)
 
 	// 3. 各層の依存関係注入 (DI)
 	itemRepo := repository.NewItemRepository(database.DB)

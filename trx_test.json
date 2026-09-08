@@ -1,8 +1,0 @@
-{
-"item_id": "ITM-RLY-00001",
-  "warehouse_id": "WH-00001",
-  "transaction_type": "入庫",
-  "quantity": 50,
-  "actual_unit_price": 320,
-  "employee_id": "EMP-001"
-}

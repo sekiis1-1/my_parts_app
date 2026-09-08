@@ -1,0 +1,41 @@
+# === SQLite データベース ＆ バックアップ ===
+# 本番・開発用のDBデータ本体と一時ファイル
+database.sqlite
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+
+# 自動生成されるバックアップフォルダ丸ごと
+backups/
+# OS・エディタの一時ファイル
+.DS_Store
+Thumbs.db
+.vscode/
+
+# === Go関連のビルド成果物 ===
+# ビルドによって生成される実行ファイル（WindowsのexeやMac/Linuxのバイナリ）
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+cmd/server/server
+
+# === 設定ファイル（機密情報保護） ===
+# 実際の認証情報が含まれるファイルは除外
+config.json
+
+# === フロントエンド（Vue 3）関連 ===
+# 依存パッケージ
+**/node_modules/
+
+# ビルド成果物
+**/dist/
+
+# 本番環境ログファイル等
+*.log
+
+# 開発ツールの設定（VS Codeなどを使う場合、個人の好みに依存するため除外が推奨）
+.vscode/
+.idea/

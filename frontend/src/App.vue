@@ -51,10 +51,21 @@
       </table>
     </section>
   </div>
+  <div id="app">
+    <!-- 既存のエラー通知バーやヘッダーなどはそのまま残す -->
+
+    <!-- 既存のコンポーネント（品目登録画面など）があればそのまま -->
+
+    <main>
+      <!-- ★ ここを追加（在庫管理・入出庫画面の埋め込み） -->
+      <StockManager />
+    </main>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import StockManager from './components/StockManager.vue'
 
 interface Item {
   item_id: string

@@ -1,4 +1,7 @@
 {
     "port": 8080,
-    "db_path": "database.sqlite"
+    "db_path": "database.sqlite",
+    "backup_interval_hours": 24,
+    "retention_days": 30,
+    "backup_dir": "./backups"
 }

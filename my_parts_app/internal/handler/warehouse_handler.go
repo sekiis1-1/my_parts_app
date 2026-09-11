@@ -2,47 +2,42 @@ package handler
 
 import (
 	"encoding/json"
-	"net/http"
-
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/service"
+	"net/http"
 )
 
 type WarehouseHandler struct {
-	service *service.WarehouseService
+	service service.WarehouseService
 }
 
-func NewWarehouseHandler(service *service.WarehouseService) *WarehouseHandler {
+func NewWarehouseHandler(service service.WarehouseService) *WarehouseHandler {
 	return &WarehouseHandler{service: service}
 }
 
+// HandleWarehouses は倉庫マスタの一覧取得および登録を処理します
 func (h *WarehouseHandler) HandleWarehouses(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-
 	switch r.Method {
 	case http.MethodGet:
-		warehouses, err := h.service.GetWarehouses()
+		list, err := h.service.GetAllWarehouses()
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		json.NewEncoder(w).Encode(warehouses)
-
+		json.NewEncoder(w).Encode(list)
 	case http.MethodPost:
 		var wh model.Warehouse
 		if err := json.NewDecoder(r.Body).Decode(&wh); err != nil {
-			http.Error(w, "無効なJSONデータです", http.StatusBadRequest)
+			http.Error(w, "無効なリクエストボディです", http.StatusBadRequest)
 			return
 		}
-
-		if err := h.service.CreateWarehouse(&wh); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if err := h.service.UpsertWarehouse(&wh); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-
-		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(wh)
-
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]string{"message": "保存が完了しました"})
 	default:
 		http.Error(w, "許可されていないメソッドです", http.StatusMethodNotAllowed)
 	}

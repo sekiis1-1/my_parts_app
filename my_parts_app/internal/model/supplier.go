@@ -6,4 +6,6 @@ type Supplier struct {
 	SupplierName  string `json:"supplier_name"`  // 会社名
 	ContactPerson string `json:"contact_person"` // 担当者名
 	Phone         string `json:"phone"`          // 電話番号
+	Email         string `json:"email"`          // メールアドレス
+	Notes         string `json:"notes"`          // 備考
 }

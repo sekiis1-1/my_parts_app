@@ -6,30 +6,28 @@ import (
 	"my_parts_app/internal/repository"
 )
 
-type WarehouseService struct {
-	repo *repository.WarehouseRepository
+type WarehouseService interface {
+	UpsertWarehouse(warehouse *model.Warehouse) error
+	GetAllWarehouses() ([]model.Warehouse, error)
 }
 
-func NewWarehouseService(repo *repository.WarehouseRepository) *WarehouseService {
-	return &WarehouseService{repo: repo}
+type warehouseService struct {
+	repo repository.WarehouseRepository
 }
 
-func (s *WarehouseService) GetWarehouses() ([]model.Warehouse, error) {
-	return s.repo.GetAll()
+func NewWarehouseService(repo repository.WarehouseRepository) WarehouseService {
+	return &warehouseService{repo: repo}
 }
 
-func (s *WarehouseService) CreateWarehouse(w *model.Warehouse) error {
-	if w.WarehouseName == "" {
-		return fmt.Errorf("倉庫名は必須項目です")
+// UpsertWarehouse は倉庫マスタのレコードを挿入または更新します
+func (s *warehouseService) UpsertWarehouse(w *model.Warehouse) error {
+	if w.WarehouseID == "" || w.WarehouseName == "" {
+		return fmt.Errorf("倉庫IDおよび倉庫名は必須です")
 	}
+	return s.repo.UpsertWarehouse(w)
+}
 
-	if w.WarehouseID == "" {
-		count, err := s.repo.GetCount()
-		if err != nil {
-			return fmt.Errorf("倉庫IDの採番に失敗しました: %w", err)
-		}
-		w.WarehouseID = fmt.Sprintf("WH-%05d", count+1)
-	}
-
-	return s.repo.Create(w)
+// GetAllWarehouses は倉庫マスタの全レコードを取得します
+func (s *warehouseService) GetAllWarehouses() ([]model.Warehouse, error) {
+	return s.repo.GetAllWarehouses()
 }

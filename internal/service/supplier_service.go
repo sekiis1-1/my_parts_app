@@ -6,30 +6,31 @@ import (
 	"my_parts_app/internal/repository"
 )
 
-type SupplierService struct {
-	repo *repository.SupplierRepository
+// SupplierService は仕入先マスタのビジネスロジックを抽象化するインターフェースです
+type SupplierService interface {
+	UpsertSupplier(supplier *model.Supplier) error
+	GetAllSuppliers() ([]model.Supplier, error)
 }
 
-func NewSupplierService(repo *repository.SupplierRepository) *SupplierService {
-	return &SupplierService{repo: repo}
+// supplierService は仕入先マスタのビジネスロジックを実装する構造体です
+type supplierService struct {
+	repo repository.SupplierRepository
 }
 
-func (s *SupplierService) GetSuppliers() ([]model.Supplier, error) {
-	return s.repo.GetAll()
+// NewSupplierService は新しい SupplierService を作成します
+func NewSupplierService(repo repository.SupplierRepository) SupplierService {
+	return &supplierService{repo: repo}
 }
 
-func (s *SupplierService) CreateSupplier(supplier *model.Supplier) error {
-	if supplier.SupplierName == "" {
-		return fmt.Errorf("仕入先名は必須項目です")
+// UpsertSupplier は仕入先マスタのレコードを挿入または更新します
+func (s *supplierService) UpsertSupplier(sup *model.Supplier) error {
+	if sup.SupplierID == "" || sup.SupplierName == "" {
+		return fmt.Errorf("仕入先IDおよび仕入先名は必須です")
 	}
+	return s.repo.UpsertSupplier(sup)
+}
 
-	if supplier.SupplierID == "" {
-		count, err := s.repo.GetCount()
-		if err != nil {
-			return fmt.Errorf("仕入先IDの採番に失敗しました: %w", err)
-		}
-		supplier.SupplierID = fmt.Sprintf("SUP-%05d", count+1)
-	}
-
-	return s.repo.Create(supplier)
+// GetAllSuppliers は仕入先マスタの全レコードを取得します
+func (s *supplierService) GetAllSuppliers() ([]model.Supplier, error) {
+	return s.repo.GetAllSuppliers()
 }

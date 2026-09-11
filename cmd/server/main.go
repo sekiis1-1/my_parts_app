@@ -5,7 +5,7 @@ import (
 	"log"
 	"net/http"
 
-	"my_parts_app" // ★ 追加: ルートの embed.go を読み込む
+	"my_parts_app"
 	"my_parts_app/internal/backup"
 	"my_parts_app/internal/config"
 	"my_parts_app/internal/database"
@@ -15,24 +15,30 @@ import (
 )
 
 func main() {
-	// 1. 設定ファイルの読み込み
+	// 設定ファイルの読み込み
 	cfg, err := config.LoadConfig("config.json")
 	if err != nil {
 		log.Fatalf("設定ファイルの読み込みに失敗しました: %v", err)
 	}
 
-	// 2. データベース初期化
+	// データベースの初期化
 	if err := database.InitDB(cfg.DBPath); err != nil {
 		log.Fatalf("DB初期化失敗: %v", err)
 	}
 	defer database.CloseDB()
 
+	// スキーマの初期化
+	if err := database.InitSchema(); err != nil {
+		log.Fatalf("スキーマ初期化失敗: %v", err)
+	}
+
+	// バックアップの定期実行を開始
 	backup.StartPeriodicBackup(database.DB, cfg)
 
-	// 3. 各層の依存関係注入 (DI)
-	itemRepo := repository.NewItemRepository(database.DB)
-	itemService := service.NewItemService(itemRepo)
-	itemHandler := handler.NewItemHandler(itemService)
+	// 依存関係の注入
+	categoryRepo := repository.NewCategoryRepository(database.DB)
+	categoryService := service.NewCategoryService(categoryRepo)
+	categoryHandler := handler.NewCategoryHandler(categoryService)
 
 	supplierRepo := repository.NewSupplierRepository(database.DB)
 	supplierService := service.NewSupplierService(supplierRepo)
@@ -42,22 +48,21 @@ func main() {
 	warehouseService := service.NewWarehouseService(warehouseRepo)
 	warehouseHandler := handler.NewWarehouseHandler(warehouseService)
 
-	stockRepo := repository.NewStockRepository(database.DB)
-	stockService := service.NewStockService(stockRepo)
-	stockHandler := handler.NewStockHandler(stockService)
+	employeeRepo := repository.NewEmployeeRepository(database.DB)
+	employeeService := service.NewEmployeeService(employeeRepo)
+	employeeHandler := handler.NewEmployeeHandler(employeeService)
 
-	// 4. APIルーティングの設定
-	http.HandleFunc("/api/items", itemHandler.HandleItems)
+	// HTTPハンドラの設定
+	http.HandleFunc("/api/categories", categoryHandler.HandleCategories)
 	http.HandleFunc("/api/suppliers", supplierHandler.HandleSuppliers)
 	http.HandleFunc("/api/warehouses", warehouseHandler.HandleWarehouses)
-	http.HandleFunc("/api/stock", stockHandler.HandleStock)
-	http.HandleFunc("/api/stock/transactions", stockHandler.HandleTransaction)
+	http.HandleFunc("/api/employees", employeeHandler.HandleEmployees)
 
-	// 5. 埋め込んだVue 3（SPA）の静的ファイルハンドラーの設定
-	fileServer := http.FileServer(my_parts_app.GetFileSystem()) // ★ my_parts_app. を追加
+	//　fileServerの設定
+	fileServer := http.FileServer(my_parts_app.GetFileSystem())
 	http.Handle("/", fileServer)
 
-	// 6. サーバー起動
+	// serverの起動
 	addr := fmt.Sprintf(":%d", cfg.Port)
 	fmt.Printf("==================================================\n")
 	fmt.Printf("  社内パーツ管理システム 起動完了\n")

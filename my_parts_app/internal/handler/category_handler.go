@@ -17,7 +17,7 @@ func NewCategoryHandler(service service.CategoryService) *CategoryHandler {
 
 // HandleCategories: 大分類 API (/api/categories)
 func (h *CategoryHandler) HandleCategories(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	switch r.Method {
 	case http.MethodGet:
 		list, err := h.service.GetAllCategories()
@@ -45,7 +45,7 @@ func (h *CategoryHandler) HandleCategories(w http.ResponseWriter, r *http.Reques
 
 // HandleSubCategories: 中分類 API (/api/categories/sub)
 func (h *CategoryHandler) HandleSubCategories(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	switch r.Method {
 	case http.MethodGet:
 		categoryID := r.URL.Query().Get("category_id")
@@ -74,7 +74,7 @@ func (h *CategoryHandler) HandleSubCategories(w http.ResponseWriter, r *http.Req
 
 // HandleSmallCategories: 小分類 API (/api/categories/small)
 func (h *CategoryHandler) HandleSmallCategories(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	switch r.Method {
 	case http.MethodGet:
 		subCategoryID := r.URL.Query().Get("sub_category_id")

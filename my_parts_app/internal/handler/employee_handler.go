@@ -17,7 +17,7 @@ func NewEmployeeHandler(service service.EmployeeService) *EmployeeHandler {
 
 // HandleEmployees は従業員マスタの一覧取得および登録を処理します
 func (h *EmployeeHandler) HandleEmployees(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	switch r.Method {
 	case http.MethodGet:
 		list, err := h.service.GetAllEmployees()

@@ -19,7 +19,7 @@ func NewSupplierHandler(service service.SupplierService) *SupplierHandler {
 
 // HandleSuppliers は仕入先マスタの一覧取得および登録を受け付けます
 func (h *SupplierHandler) HandleSuppliers(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	switch r.Method {
 	case http.MethodGet:
 		list, err := h.service.GetAllSuppliers()
@@ -47,7 +47,7 @@ func (h *SupplierHandler) HandleSuppliers(w http.ResponseWriter, r *http.Request
 
 // HandleSupplierItems: 取扱品目 API (/api/supplier-items)
 func (h *SupplierHandler) HandleSupplierItems(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	switch r.Method {
 	case http.MethodGet:
 		supplierID := r.URL.Query().Get("supplier_id")
@@ -94,7 +94,7 @@ func (h *SupplierHandler) HandleSupplierItems(w http.ResponseWriter, r *http.Req
 
 // HandlePriceHistory: 単価履歴 API (/api/supplier-items/prices)
 func (h *SupplierHandler) HandlePriceHistory(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if r.Method != http.MethodGet {
 		http.Error(w, "許可されていないメソッドです", http.StatusMethodNotAllowed)
 		return

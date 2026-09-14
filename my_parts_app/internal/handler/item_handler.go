@@ -17,7 +17,7 @@ func NewItemHandler(service service.ItemService) *ItemHandler {
 
 // HandleItems: 品目CRUD API (/api/items)
 func (h *ItemHandler) HandleItems(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	switch r.Method {
 	case http.MethodGet:
 		list, err := h.service.GetAllItems()
@@ -48,7 +48,7 @@ func (h *ItemHandler) HandleItems(w http.ResponseWriter, r *http.Request) {
 
 // HandleNextID: 自動採番プレビュー API (/api/items/next-id)
 func (h *ItemHandler) HandleNextID(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if r.Method != http.MethodGet {
 		http.Error(w, "許可されていないメソッドです", http.StatusMethodNotAllowed)
 		return

@@ -46,7 +46,7 @@ func (r *supplierRepository) GetAllSuppliers() ([]model.Supplier, error) {
 	}
 	defer rows.Close()
 
-	var list []model.Supplier
+	list := make([]model.Supplier, 0)
 	for rows.Next() {
 		var s model.Supplier
 		if err := rows.Scan(&s.SupplierID, &s.SupplierName, &s.ContactPerson, &s.Phone, &s.Email, &s.Notes); err != nil {

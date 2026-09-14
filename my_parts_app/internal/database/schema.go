@@ -57,6 +57,30 @@ func InitSchema() error {
 		notes TEXT
 	);
 
+	-- Phase 4 追加: 仕入先取扱品目（仕入先IDと品目IDの複合主キー）
+	CREATE TABLE IF NOT EXISTS supplier_items (
+		supplier_id TEXT NOT NULL,
+		item_id TEXT NOT NULL,
+		supplier_item_number TEXT,
+		unit_price REAL DEFAULT 0,
+		lead_time INTEGER DEFAULT 0,
+		is_primary INTEGER DEFAULT 0,
+		PRIMARY KEY (supplier_id, item_id),
+		FOREIGN KEY (supplier_id) REFERENCES suppliers(supplier_id) ON DELETE CASCADE,
+		FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE
+	);
+
+	-- Phase 4 追加: 仕入単価改定履歴テーブル
+	CREATE TABLE IF NOT EXISTS item_prices (
+		price_id INTEGER PRIMARY KEY AUTOINCREMENT,
+		supplier_id TEXT NOT NULL,
+		item_id TEXT NOT NULL,
+		unit_price REAL DEFAULT 0,
+		start_date DATETIME NOT NULL,
+		FOREIGN KEY (supplier_id) REFERENCES suppliers(supplier_id) ON DELETE CASCADE,
+		FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE
+	);
+
 	CREATE TABLE IF NOT EXISTS warehouses (
 		warehouse_id TEXT PRIMARY KEY,
 		warehouse_name TEXT NOT NULL
@@ -71,21 +95,61 @@ func InitSchema() error {
 	// DB.Exec は結果（行データ）を返さないSQL（CREATE TABLE, INSERT, UPDATEなど）を実行するメソッドです
 	_, err := DB.Exec(schema)
 	if err != nil {
-		return fmt.Errorf("Phase 3 スキーマ作成失敗: %w", err)
+		return fmt.Errorf("Phase 4 スキーマ作成失敗: %w", err)
 	}
 
 	// 外部キーの階層順に沿って初期データを投入
 	seedQuery := `
-	INSERT OR IGNORE INTO categories (category_id, category_name) VALUES ('CAT-01', '駆動・懸架系');
-	INSERT OR IGNORE INTO sub_categories (sub_category_id, category_id, sub_category_name) VALUES ('SUB-0101', 'CAT-01', '巻上・駆動装置');
-	INSERT OR IGNORE INTO small_categories (small_category_id, sub_category_id, small_category_name, sort_num, notes) VALUES ('MOT', 'SUB-0101', 'モータ・駆動部', 10, '巻上用モータ、エンコーダ、冷却ファン');
+	INSERT OR IGNORE INTO categories
+		(category_id, category_name)
+	VALUES
+		('CAT-01', '駆動・懸架系'),
+		('CAT-02', '制御・電装系');
+	INSERT OR IGNORE INTO sub_categories
+		(sub_category_id, category_id, sub_category_name)
+	VALUES
+		('SUB-0101', 'CAT-01', '巻上・駆動装置'),
+		('SUB-0201', 'CAT-02', '制御盤・電源');
+	INSERT OR IGNORE INTO small_categories
+		(small_category_id, sub_category_id, small_category_name, sort_num, notes)
+	VALUES
+		('MOT', 'SUB-0101', 'モータ・駆動部', 10, '巻上用モータ、エンコーダ、冷却ファン'),
+		('RLY', 'SUB-0201', 'リレー・開閉器', 120, '電磁開閉器、リレー、コンタクタ、サーマル');
 
-	INSERT OR IGNORE INTO items (item_id, small_category_id, item_type, maker, item_name, item_number, notes, unit, selling_price, selling_price_updated_at, reorder_point, is_asset_managed)
-	VALUES ('ITM-MOT-0001', 'MOT', 'PARTS', '三栄製作所', '巻上機 SKシリーズ SK50-2', 'SK50-2', '0.4kw 50Hz 20-25m/min ソラセ車:有', '機', 109400, '2026-07-01', 0, 0);
+	INSERT OR IGNORE INTO items
+		(item_id, small_category_id, item_type, maker, item_name, item_number, notes, unit, selling_price, selling_price_updated_at, reorder_point, is_asset_managed)
+	VALUES
+		('ITM-MOT-0001', 'MOT', 'PARTS', '三栄製作所', '巻上機 SKシリーズ SK50-2', 'SK50-2', '0.4kw 50Hz 20-25m/min ソラセ車:有', '機', 178000, '2026-07-01', 0, 0),
+		('ITM-RLY-0001', 'RLY', 'PARTS', '富士電機', '新SCシリーズ 標準形補助継電器 SH-4', 'SH-4 ｺｲﾙAC100V 4A', '定格AC100V 4a接点', '個', 10740, '2026-05-13', 0, 0);
 
-	INSERT OR IGNORE INTO suppliers (supplier_id, supplier_name, contact_person, phone, email, notes) VALUES ('SPR-002', '株式会社ジャスター機器', '渡邉信', '06-6451-6811', 'watanabe＠juster.co.jp', 'メイン取引先');
-	INSERT OR IGNORE INTO warehouses (warehouse_id, warehouse_name) VALUES ('WH-001', '本社・本館・1F');
-	INSERT OR IGNORE INTO employees (employee_id, employee_name) VALUES ('EMP-001', '寺井孝文');
+	INSERT OR IGNORE INTO suppliers
+		(supplier_id, supplier_name, contact_person, phone, email, notes)
+	VALUES
+		('SUP-002', '株式会社ジャスター機器', '渡邉信', '06-6451-6811', 'watanabe＠juster.co.jp', 'メイン取引先'),
+		('SUP-003', '株式会社三栄製作所', '', '0296-73-4888', '', 'メイン取引先');
+
+	-- 取扱品目と単価履歴のシードデータ
+	INSERT OR IGNORE INTO supplier_items
+		(supplier_id, item_id, supplier_item_number, unit_price, lead_time, is_primary)
+	VALUES
+		('SUP-003', 'ITM-MOT-0001', 'SK50-2', 109400, 0, 1),
+		('SUP-002', 'ITM-RLY-0001', 'SH-4 ｺｲﾙAC100V 4A', 2260, 5, 1);
+
+	INSERT OR IGNORE INTO item_prices
+		(supplier_id, item_id, unit_price, start_date)
+	VALUES
+		('SUP-003', 'ITM-MOT-0001', 109400, '2026-07-01'),
+		('SUP-002', 'ITM-RLY-0001', 2260, '2026-05-13');
+
+
+	INSERT OR IGNORE INTO warehouses
+		(warehouse_id, warehouse_name)
+	VALUES
+		('WH-001', '本社・本館・1F');
+	INSERT OR IGNORE INTO employees
+		(employee_id, employee_name)
+	VALUES
+		('EMP-001', '寺井孝文');
 	`
 
 	// エラーチェックを追加し、初期データ投入失敗を検知できるように変更

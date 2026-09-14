@@ -6,23 +6,25 @@ import (
 	"my_parts_app/internal/repository"
 )
 
-// CategoryService は大分類マスタのビジネスロジックを抽象化するインターフェースです
 type CategoryService interface {
 	UpsertCategory(category *model.Category) error
 	GetAllCategories() ([]model.Category, error)
+
+	// Phase 2 追加メソッド
+	UpsertSubCategory(sub *model.SubCategory) error
+	GetSubCategoriesByCategoryID(categoryID string) ([]model.SubCategory, error)
+	UpsertSmallCategory(small *model.SmallCategory) error
+	GetSmallCategoriesBySubCategoryID(subCategoryID string) ([]model.SmallCategory, error)
 }
 
-// categoryService は大分類マスタのビジネスロジックを実装する構造体です
 type categoryService struct {
 	repo repository.CategoryRepository
 }
 
-// NewCategoryService は新しい CategoryService を作成します
 func NewCategoryService(repo repository.CategoryRepository) CategoryService {
 	return &categoryService{repo: repo}
 }
 
-// UpsertCategory は大分類マスタのレコードを挿入または更新します
 func (s *categoryService) UpsertCategory(c *model.Category) error {
 	if c.CategoryID == "" || c.CategoryName == "" {
 		return fmt.Errorf("カテゴリIDおよびカテゴリ名は必須です")
@@ -30,7 +32,38 @@ func (s *categoryService) UpsertCategory(c *model.Category) error {
 	return s.repo.UpsertCategory(c)
 }
 
-// GetAllCategories は大分類マスタの全レコードを取得します
 func (s *categoryService) GetAllCategories() ([]model.Category, error) {
 	return s.repo.GetAllCategories()
+}
+
+// --- 中分類 Service ---
+
+func (s *categoryService) UpsertSubCategory(sub *model.SubCategory) error {
+	if sub.SubCategoryID == "" || sub.CategoryID == "" || sub.SubCategoryName == "" {
+		return fmt.Errorf("中分類ID、親カテゴリID、および中分類名は必須です")
+	}
+	return s.repo.UpsertSubCategory(sub)
+}
+
+func (s *categoryService) GetSubCategoriesByCategoryID(categoryID string) ([]model.SubCategory, error) {
+	if categoryID == "" {
+		return nil, fmt.Errorf("category_id は必須です")
+	}
+	return s.repo.GetSubCategoriesByCategoryID(categoryID)
+}
+
+// --- 小分類 Service ---
+
+func (s *categoryService) UpsertSmallCategory(small *model.SmallCategory) error {
+	if small.SmallCategoryID == "" || small.SubCategoryID == "" || small.SmallCategoryName == "" {
+		return fmt.Errorf("小分類ID、親中分類ID、および小分類名は必須です")
+	}
+	return s.repo.UpsertSmallCategory(small)
+}
+
+func (s *categoryService) GetSmallCategoriesBySubCategoryID(subCategoryID string) ([]model.SmallCategory, error) {
+	if subCategoryID == "" {
+		return nil, fmt.Errorf("sub_category_id は必須です")
+	}
+	return s.repo.GetSmallCategoriesBySubCategoryID(subCategoryID)
 }

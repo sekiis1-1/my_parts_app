@@ -44,7 +44,7 @@ func (r *employeeRepository) GetAllEmployees() ([]model.Employee, error) {
 	defer rows.Close()
 
 	// 全レコードを取得してリストに格納
-	var list []model.Employee
+	list := make([]model.Employee, 0)
 	for rows.Next() {
 		var e model.Employee
 		if err := rows.Scan(&e.EmployeeID, &e.EmployeeName); err != nil {

@@ -18,16 +18,15 @@ func main() {
 	// 設定ファイルの読み込み
 	cfg, err := config.LoadConfig("config.json")
 	if err != nil {
-		log.Fatalf("設定ファイルの読み込みに失敗しました: %v", err)
+		log.Printf("設定ファイル読み込み警告 (デフォルト値を使用します): %v", err)
+		cfg = &config.Config{Port: 8080, DBPath: "database.sqlite"}
 	}
 
-	// データベースの初期化
 	if err := database.InitDB(cfg.DBPath); err != nil {
-		log.Fatalf("DB初期化失敗: %v", err)
+		log.Fatalf("DB接続失敗: %v", err)
 	}
 	defer database.CloseDB()
 
-	// スキーマの初期化
 	if err := database.InitSchema(); err != nil {
 		log.Fatalf("スキーマ初期化失敗: %v", err)
 	}
@@ -52,8 +51,11 @@ func main() {
 	employeeService := service.NewEmployeeService(employeeRepo)
 	employeeHandler := handler.NewEmployeeHandler(employeeService)
 
-	// HTTPハンドラの設定
+	// ルーティング設定
 	http.HandleFunc("/api/categories", categoryHandler.HandleCategories)
+	http.HandleFunc("/api/categories/sub", categoryHandler.HandleSubCategories)     // Phase 2 追加
+	http.HandleFunc("/api/categories/small", categoryHandler.HandleSmallCategories) // Phase 2 追加
+
 	http.HandleFunc("/api/suppliers", supplierHandler.HandleSuppliers)
 	http.HandleFunc("/api/warehouses", warehouseHandler.HandleWarehouses)
 	http.HandleFunc("/api/employees", employeeHandler.HandleEmployees)

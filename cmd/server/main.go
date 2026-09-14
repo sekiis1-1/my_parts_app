@@ -39,6 +39,10 @@ func main() {
 	categoryService := service.NewCategoryService(categoryRepo)
 	categoryHandler := handler.NewCategoryHandler(categoryService)
 
+	itemRepo := repository.NewItemRepository(database.DB)
+	itemService := service.NewItemService(itemRepo, categoryRepo)
+	itemHandler := handler.NewItemHandler(itemService)
+
 	supplierRepo := repository.NewSupplierRepository(database.DB)
 	supplierService := service.NewSupplierService(supplierRepo)
 	supplierHandler := handler.NewSupplierHandler(supplierService)
@@ -55,6 +59,9 @@ func main() {
 	http.HandleFunc("/api/categories", categoryHandler.HandleCategories)
 	http.HandleFunc("/api/categories/sub", categoryHandler.HandleSubCategories)     // Phase 2 追加
 	http.HandleFunc("/api/categories/small", categoryHandler.HandleSmallCategories) // Phase 2 追加
+
+	http.HandleFunc("/api/items", itemHandler.HandleItems) // Phase 3 追加
+	http.HandleFunc("/api/items/next-id", itemHandler.HandleNextID)
 
 	http.HandleFunc("/api/suppliers", supplierHandler.HandleSuppliers)
 	http.HandleFunc("/api/warehouses", warehouseHandler.HandleWarehouses)

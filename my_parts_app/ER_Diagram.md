@@ -38,13 +38,14 @@ erDiagram
     Items {
         string item_id PK "品目コード / SKU (ID)"
         string small_category_id FK "小分類ID"
+        string item_type "品目タイプ"
+        string maker "メーカー"
         string item_name "品名"
         string item_number "型式 / メーカー品番"
-        string maker "メーカー"
+        string notes "補足"
         string unit "数量単位 (個, 缶, m等)"
         decimal selling_price "現在の売価"
         datetime selling_price_updated_at "売価更新日"
-        string notes "補足"
         int reorder_point "発注点"
         boolean is_asset_managed "個体管理フラグ"
     }
@@ -65,13 +66,13 @@ erDiagram
     }
 
     ItemPrices {
-        string price_id PK "単価履歴ID 【新規】"
+        string price_id PK "単価履歴ID "
         string item_id FK "品目コード"
         string supplier_id FK "仕入先ID"
-        decimal purchase_price "仕入単価 (仕入値) 【新規】"
-        date start_date "適用開始日 【新規】"
-        date end_date "適用終了日 【新規】"
-        string revision_reason "改定理由 (原材料高騰等) 【新規】"
+        decimal purchase_price "仕入単価 (仕入値)"
+        date start_date "適用開始日"
+        date end_date "適用終了日"
+        string revision_reason "改定理由 (原材料高騰等)"
     }
 
     Warehouses {

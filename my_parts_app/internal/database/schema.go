@@ -31,7 +31,6 @@ func InitSchema() error {
 		FOREIGN KEY (sub_category_id) REFERENCES sub_categories(sub_category_id) ON DELETE CASCADE
 	);
 
-	-- Phase 3 追加: 品目マスタテーブル
 	CREATE TABLE IF NOT EXISTS items (
 		item_id TEXT PRIMARY KEY,
 		small_category_id TEXT NOT NULL,
@@ -57,7 +56,6 @@ func InitSchema() error {
 		notes TEXT
 	);
 
-	-- Phase 4 追加: 仕入先取扱品目（仕入先IDと品目IDの複合主キー）
 	CREATE TABLE IF NOT EXISTS supplier_items (
 		supplier_id TEXT NOT NULL,
 		item_id TEXT NOT NULL,
@@ -70,7 +68,6 @@ func InitSchema() error {
 		FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE
 	);
 
-	-- Phase 4 追加: 仕入単価改定履歴テーブル
 	CREATE TABLE IF NOT EXISTS item_prices (
 		price_id INTEGER PRIMARY KEY AUTOINCREMENT,
 		supplier_id TEXT NOT NULL,
@@ -90,12 +87,36 @@ func InitSchema() error {
 		employee_id TEXT PRIMARY KEY,
 		employee_name TEXT NOT NULL
 	);
+
+	-- 拠点別現在庫・棚番テーブル
+	CREATE TABLE IF NOT EXISTS stocks (
+		item_id TEXT NOT NULL,
+		warehouse_id TEXT NOT NULL,
+		current_stock INTEGER NOT NULL DEFAULT 0,
+		rack_location TEXT DEFAULT '',
+		PRIMARY KEY (item_id, warehouse_id),
+		FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE,
+		FOREIGN KEY (warehouse_id) REFERENCES warehouses(warehouse_id) ON DELETE CASCADE
+	);
+
+	-- 入出庫・棚卸履歴テーブル
+	CREATE TABLE IF NOT EXISTS stock_transactions (
+		transaction_id INTEGER PRIMARY KEY AUTOINCREMENT,
+		item_id TEXT NOT NULL,
+		warehouse_id TEXT NOT NULL,
+		transaction_type TEXT NOT NULL, -- "入庫", "出庫", "棚卸調整"
+		quantity INTEGER NOT NULL,
+		actual_unit_price REAL DEFAULT 0,
+		transaction_date DATETIME DEFAULT CURRENT_TIMESTAMP,
+		employee_id TEXT,
+		FOREIGN KEY (item_id) REFERENCES items(item_id),
+		FOREIGN KEY (warehouse_id) REFERENCES warehouses(warehouse_id),
+		FOREIGN KEY (employee_id) REFERENCES employees(employee_id)
+	);
 	`
 
-	// DB.Exec は結果（行データ）を返さないSQL（CREATE TABLE, INSERT, UPDATEなど）を実行するメソッドです
-	_, err := DB.Exec(schema)
-	if err != nil {
-		return fmt.Errorf("Phase 4 スキーマ作成失敗: %w", err)
+	if _, err := DB.Exec(schema); err != nil {
+		return fmt.Errorf("Phase 5 スキーマ作成失敗: %w", err)
 	}
 
 	// 外部キーの階層順に沿って初期データを投入
@@ -146,17 +167,29 @@ func InitSchema() error {
 		(warehouse_id, warehouse_name)
 	VALUES
 		('WH-001', '本社・本館・1F');
+
 	INSERT OR IGNORE INTO employees
 		(employee_id, employee_name)
 	VALUES
 		('EMP-001', '寺井孝文');
+
+	-- 初期在庫と入庫履歴
+	INSERT OR IGNORE INTO stocks
+		(item_id, warehouse_id, current_stock, rack_location)
+	VALUES
+		('ITM-RLY-0001', 'WH-001', 10, 'A-01-02');
+
+		INSERT OR IGNORE INTO stock_transactions
+		(item_id, warehouse_id, transaction_type, quantity, actual_unit_price, transaction_date, employee_id)
+	VALUES
+		('ITM-RLY-0001', 'WH-001', '入庫', 10, 2260, '2026-09-01 09:00:00', 'EMP-001');
 	`
 
 	// エラーチェックを追加し、初期データ投入失敗を検知できるように変更
 	if _, err := DB.Exec(seedQuery); err != nil {
-		return fmt.Errorf("Phase 3 初期データ投入失敗: %w", err)
+		return fmt.Errorf("Phase 5 初期データ投入失敗: %w", err)
 	}
 
-	fmt.Println("Phase 3: スキーマおよび初期データの登録が完了しました")
+	fmt.Println("Phase 5: 在庫および入出庫履歴テーブルの作成が完了しました")
 	return nil
 }

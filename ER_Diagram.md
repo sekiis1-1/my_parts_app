@@ -80,7 +80,7 @@ erDiagram
         string warehouse_name "倉庫名 / 保管エリア"
     }
 
-    Stock {
+    Stocks {
         string item_id PK, FK "品目コード"
         string warehouse_id PK, FK "倉庫ID"
         int current_stock "現在庫数"

@@ -44,3 +44,69 @@ func (h *SupplierHandler) HandleSuppliers(w http.ResponseWriter, r *http.Request
 		http.Error(w, "許可されていないメソッドです", http.StatusMethodNotAllowed)
 	}
 }
+
+// HandleSupplierItems: 取扱品目 API (/api/supplier-items)
+func (h *SupplierHandler) HandleSupplierItems(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	switch r.Method {
+	case http.MethodGet:
+		supplierID := r.URL.Query().Get("supplier_id")
+		itemID := r.URL.Query().Get("item_id")
+
+		if supplierID != "" {
+			list, err := h.service.GetSupplierItemsBySupplierID(supplierID)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			json.NewEncoder(w).Encode(list)
+			return
+		}
+
+		if itemID != "" {
+			list, err := h.service.GetSupplierItemsByItemID(itemID)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			json.NewEncoder(w).Encode(list)
+			return
+		}
+
+		http.Error(w, "supplier_id または item_id パラメーターが必要です", http.StatusBadRequest)
+
+	case http.MethodPost:
+		var si model.SupplierItem
+		if err := json.NewDecoder(r.Body).Decode(&si); err != nil {
+			http.Error(w, "無効なリクエストボディです", http.StatusBadRequest)
+			return
+		}
+		if err := h.service.UpsertSupplierItem(&si); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]string{"message": "取扱品目および単価履歴を保存しました"})
+	default:
+		http.Error(w, "許可されていないメソッドです", http.StatusMethodNotAllowed)
+	}
+}
+
+// HandlePriceHistory: 単価履歴 API (/api/supplier-items/prices)
+func (h *SupplierHandler) HandlePriceHistory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodGet {
+		http.Error(w, "許可されていないメソッドです", http.StatusMethodNotAllowed)
+		return
+	}
+
+	supplierID := r.URL.Query().Get("supplier_id")
+	itemID := r.URL.Query().Get("item_id")
+
+	list, err := h.service.GetPriceHistory(supplierID, itemID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	json.NewEncoder(w).Encode(list)
+}

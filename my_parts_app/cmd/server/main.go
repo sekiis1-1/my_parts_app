@@ -64,6 +64,9 @@ func main() {
 	http.HandleFunc("/api/items/next-id", itemHandler.HandleNextID)
 
 	http.HandleFunc("/api/suppliers", supplierHandler.HandleSuppliers)
+	http.HandleFunc("/api/supplier-items", supplierHandler.HandleSupplierItems) // Phase 4 追加
+	http.HandleFunc("/api/supplier-items/prices", supplierHandler.HandlePriceHistory)
+
 	http.HandleFunc("/api/warehouses", warehouseHandler.HandleWarehouses)
 	http.HandleFunc("/api/employees", employeeHandler.HandleEmployees)
 

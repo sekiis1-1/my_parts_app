@@ -44,7 +44,7 @@ func (r *warehouseRepository) GetAllWarehouses() ([]model.Warehouse, error) {
 	defer rows.Close()
 
 	// 倉庫マスタの全レコードを取得してリストに格納
-	var list []model.Warehouse
+	list := make([]model.Warehouse, 0)
 	for rows.Next() {
 		var w model.Warehouse
 		if err := rows.Scan(&w.WarehouseID, &w.WarehouseName); err != nil {

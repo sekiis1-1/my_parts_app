@@ -2,8 +2,11 @@ package main
 
 import (
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
+	"path"
+	"strings"
 
 	"my_parts_app"
 	"my_parts_app/internal/backup"
@@ -15,24 +18,24 @@ import (
 )
 
 func main() {
-	// 設定ファイルの読み込み
+	// 1. 設定読み込み
 	cfg, err := config.LoadConfig("config.json")
 	if err != nil {
-		log.Printf("設定ファイル読み込み警告 (デフォルト値を使用します): %v", err)
-		cfg = &config.Config{Port: 8080, DBPath: "database.sqlite"}
+		log.Fatalf("設定ファイル読み込みエラー: %v", err)
 	}
 
+	// 2. DB初期化
 	if err := database.InitDB(cfg.DBPath); err != nil {
-		log.Fatalf("DB接続失敗: %v", err)
+		log.Fatalf("DB初期化エラー: %v", err)
 	}
-	defer database.CloseDB()
+	defer database.DB.Close()
 
 	if err := database.InitSchema(); err != nil {
-		log.Fatalf("スキーマ初期化失敗: %v", err)
+		log.Fatalf("スキーマ初期化エラー: %v", err)
 	}
-
-	// バックアップの定期実行を開始
-	backup.StartPeriodicBackup(database.DB, cfg)
+	// 3. バックアップタスク開始
+	backupMgr := backup.NewBackupManager(database.DB, cfg)
+	backupMgr.Start()
 
 	// 依存関係の注入
 	categoryRepo := repository.NewCategoryRepository(database.DB)
@@ -63,6 +66,8 @@ func main() {
 	assetService := service.NewAssetService(assetRepo)
 	assetHandler := handler.NewAssetHandler(assetService)
 
+	csvHandler := handler.NewCsvHandler(itemService, stockService, assetService)
+
 	// ルーティング設定
 	http.HandleFunc("/api/categories", categoryHandler.HandleCategories)
 	http.HandleFunc("/api/categories/sub", categoryHandler.HandleSubCategories)     // Phase 2 追加
@@ -87,18 +92,45 @@ func main() {
 	http.HandleFunc("/api/assets/return", assetHandler.HandleReturn)
 	http.HandleFunc("/api/assets/employee", assetHandler.HandleEmployeeAssets)
 
-	// fileServerの設定
-	fileServer := http.FileServer(my_parts_app.GetFileSystem())
-	http.Handle("/", fileServer)
+	http.HandleFunc("/api/csv/export", csvHandler.HandleExport)
+	http.HandleFunc("/api/csv/import", csvHandler.HandleImport)
 
-	// serverの起動
+	// 6. フロントエンド静的ファイル配信 (404対策・SPA対応)
+	subFS, err := fs.Sub(my_parts_app.FrontendFS, "frontend/dist")
+	if err != nil {
+		log.Fatalf("フロントエンド埋め込みエラー: %v", err)
+	}
+
+	fileServer := http.FileServer(http.FS(subFS))
+	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// URLパスの正規化には path パッケージ（スラッシュ固定）を使用
+		upath := path.Clean(r.URL.Path)
+
+		if upath == "." || upath == "/" {
+			fileServer.ServeHTTP(w, r)
+			return
+		}
+
+		trimmedPath := strings.TrimPrefix(upath, "/")
+		f, err := subFS.Open(trimmedPath)
+		if err != nil {
+			// 実ファイルが存在しない場合は index.html を返却 (SPAフォールバック)
+			http.ServeFileFS(w, r, subFS, "index.html")
+			return
+		}
+		f.Close()
+
+		fileServer.ServeHTTP(w, r)
+	})
+
+	// 7. サーバー起動
 	addr := fmt.Sprintf(":%d", cfg.Port)
-	fmt.Printf("==================================================\n")
-	fmt.Printf("  社内パーツ管理システム 起動完了\n")
-	fmt.Printf("  URL: http://localhost:%d\n", cfg.Port)
-	fmt.Printf("==================================================\n")
+	log.Printf("==================================================\n")
+	log.Printf("  社内パーツ管理システム 起動完了\n")
+	log.Printf("  URL: http://localhost:%d\n", cfg.Port)
+	log.Printf("==================================================\n")
 
 	if err := http.ListenAndServe(addr, nil); err != nil {
-		log.Fatal(err)
+		log.Fatalf("サーバー起動失敗: %v", err)
 	}
 }

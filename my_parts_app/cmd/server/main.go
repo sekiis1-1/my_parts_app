@@ -59,6 +59,10 @@ func main() {
 	stockService := service.NewStockService(stockRepo)
 	stockHandler := handler.NewStockHandler(stockService)
 
+	assetRepo := repository.NewAssetRepository(database.DB)
+	assetService := service.NewAssetService(assetRepo)
+	assetHandler := handler.NewAssetHandler(assetService)
+
 	// ルーティング設定
 	http.HandleFunc("/api/categories", categoryHandler.HandleCategories)
 	http.HandleFunc("/api/categories/sub", categoryHandler.HandleSubCategories)     // Phase 2 追加
@@ -76,6 +80,12 @@ func main() {
 
 	http.HandleFunc("/api/stock", stockHandler.HandleStock)
 	http.HandleFunc("/api/stock/transactions", stockHandler.HandleTransactions)
+
+	http.HandleFunc("/api/assets", assetHandler.HandleAssets)
+	http.HandleFunc("/api/assets/register", assetHandler.HandleRegister)
+	http.HandleFunc("/api/assets/assign", assetHandler.HandleAssign)
+	http.HandleFunc("/api/assets/return", assetHandler.HandleReturn)
+	http.HandleFunc("/api/assets/employee", assetHandler.HandleEmployeeAssets)
 
 	// fileServerの設定
 	fileServer := http.FileServer(my_parts_app.GetFileSystem())

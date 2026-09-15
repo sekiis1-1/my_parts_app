@@ -1,123 +1,186 @@
 <template>
-  <div style="padding: 20px; max-width: 800px; margin: 0 auto; font-family: sans-serif; color: #333;">
-    <h1>社内パーツ管理システム - 品目一覧</h1>
-
-    <!-- 1. 新規登録フォーム -->
-    <section style="background: #f8f9fa; border: 1px solid #ddd; padding: 20px; border-radius: 8px; margin-bottom: 24px;">
-      <h2 style="margin-top: 0; font-size: 1.2rem;">新規品目登録</h2>
-      <form @submit.prevent="createItem" style="display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 12px; align-items: end;">
-        <div>
-          <label style="display: block; font-size: 0.85rem; font-weight: bold; margin-bottom: 4px;">品名 *</label>
-          <input v-model="newItem.item_name" placeholder="例: リレーモジュール" required style="width: 100%; padding: 8px; box-sizing: border-box;" />
-        </div>
-        <div>
-          <label style="display: block; font-size: 0.85rem; font-weight: bold; margin-bottom: 4px;">単位 *</label>
-          <input v-model="newItem.unit" placeholder="例: 個" required style="width: 100%; padding: 8px; box-sizing: border-box;" />
-        </div>
-        <div>
-          <label style="display: block; font-size: 0.85rem; font-weight: bold; margin-bottom: 4px;">売価 (円)</label>
-          <input v-model.number="newItem.selling_price" type="number" min="0" placeholder="0" style="width: 100%; padding: 8px; box-sizing: border-box;" />
-        </div>
-        <div>
-          <button type="submit" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">
-            登録
+  <div id="app" class="app-container">
+    <!-- ヘッダーおよびナビゲーションタブ -->
+    <header class="app-header">
+      <div class="header-inner">
+        <h1>パーツ・社内資産統合管理システム</h1>
+        <nav class="nav-tabs">
+          <button
+            :class="{ active: currentTab === 'item' }"
+            @click="currentTab = 'item'"
+          >
+            品目管理
           </button>
-        </div>
-      </form>
-    </section>
+          <button
+            :class="{ active: currentTab === 'stock' }"
+            @click="currentTab = 'stock'"
+          >
+            在庫管理
+          </button>
+          <button
+            :class="{ active: currentTab === 'asset' }"
+            @click="currentTab = 'asset'"
+          >
+            社内資産管理
+          </button>
+          <button
+            :class="{ active: currentTab === 'csv' }"
+            @click="currentTab = 'csv'"
+          >
+            CSV管理
+          </button>
+        </nav>
+      </div>
+    </header>
 
-    <!-- 2. 品目一覧テーブル -->
-    <section>
-      <table style="width: 100%; border-collapse: collapse; text-align: left; border: 1px solid #ddd;">
-        <thead>
-          <tr style="background: #e9ecef;">
-            <th style="padding: 10px; border-bottom: 2px solid #ddd;">品目コード</th>
-            <th style="padding: 10px; border-bottom: 2px solid #ddd;">品名</th>
-            <th style="padding: 10px; border-bottom: 2px solid #ddd;">単位</th>
-            <th style="padding: 10px; border-bottom: 2px solid #ddd;">売価</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="item in items" :key="item.item_id" style="border-bottom: 1px solid #eee;">
-            <td style="padding: 10px;">{{ item.item_id }}</td>
-            <td style="padding: 10px; font-weight: bold;">{{ item.item_name }}</td>
-            <td style="padding: 10px;">{{ item.unit }}</td>
-            <td style="padding: 10px;">¥{{ item.selling_price ? item.selling_price.toLocaleString() : 0 }}</td>
-          </tr>
-          <tr v-if="items.length === 0">
-            <td colspan="4" style="padding: 20px; text-align: center; color: #888;">登録されている品目がありません</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
-  </div>
-  <div id="app">
-    <!-- 既存のエラー通知バーやヘッダーなどはそのまま残す -->
-
-    <!-- 既存のコンポーネント（品目登録画面など）があればそのまま -->
-
-    <main>
-      <!-- ★ ここを追加（在庫管理・入出庫画面の埋め込み） -->
-      <StockManager />
+    <!-- メインコンテンツ領域 -->
+    <main class="app-content">
+      <ItemManager v-if="currentTab === 'item'" />
+      <StockManager v-if="currentTab === 'stock'" />
+      <AssetManager v-if="currentTab === 'asset'" />
+      <CsvManager v-if="currentTab === 'csv'" />
     </main>
   </div>
 </template>
 
-<script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import StockManager from './components/StockManager.vue'
+<script setup>
+import { ref } from 'vue';
+import ItemManager from './components/ItemManager.vue';
+import StockManager from './components/StockManager.vue';
+import AssetManager from './components/AssetManager.vue';
+import CsvManager from './components/CsvManager.vue';
 
-interface Item {
-  item_id: string
-  item_name: string
-  unit: string
-  selling_price: number
-}
-
-const items = ref<Item[]>([])
-const newItem = ref({
-  item_name: '',
-  unit: '個',
-  selling_price: 0
-})
-
-const fetchItems = async () => {
-  try {
-    const res = await fetch('/api/items')
-    if (res.ok) {
-      items.value = await res.json()
-    } else {
-      console.error('取得失敗:', await res.text())
-    }
-  } catch (err) {
-    console.error('通信エラー:', err)
-  }
-}
-
-const createItem = async () => {
-  try {
-    const res = await fetch('/api/items', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newItem.value)
-    })
-
-    if (res.ok) {
-      // フォームの初期化
-      newItem.value.item_name = ''
-      newItem.value.selling_price = 0
-      // 一覧を再取得
-      await fetchItems()
-    } else {
-      const errorMsg = await res.text()
-      alert('登録に失敗しました: ' + errorMsg)
-    }
-  } catch (err) {
-    alert('通信エラーが発生しました')
-  }
-}
-
-onMounted(() => {
-  fetchItems()
-})
+// デフォルトの表示タブ（品目管理）
+const currentTab = ref('item');
 </script>
+
+<style>
+/* 全体共通のリセット・ベーススタイル */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  background-color: #f3f4f6;
+  color: #1f2937;
+  line-height: 1.5;
+}
+
+.app-container {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ヘッダーデザイン */
+.app-header {
+  background-color: #1e293b;
+  color: #ffffff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.header-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 16px 24px 0 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.header-inner h1 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
+/* ナビゲーションタブデザイン */
+.nav-tabs {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid #334155;
+}
+
+.nav-tabs button {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  padding: 10px 20px;
+  font-size: 0.95rem;
+  font-weight: 500;
+  cursor: pointer;
+  border-bottom: 3px solid transparent;
+  transition: all 0.2s ease;
+}
+
+.nav-tabs button:hover {
+  color: #f8fafc;
+  background-color: rgba(255, 255, 255, 0.05);
+  border-top-left-radius: 4px;
+  border-top-right-radius: 4px;
+}
+
+.nav-tabs button.active {
+  color: #38bdf8;
+  border-bottom-color: #38bdf8;
+  font-weight: 600;
+}
+
+/* コンテンツ表示エリア */
+.app-content {
+  max-width: 1200px;
+  width: 100%;
+  margin: 24px auto;
+  padding: 0 24px;
+  flex: 1;
+}
+
+/* 下位コンポーネント用の共通ユーティリティクラス */
+.card {
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 20px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  margin-bottom: 20px;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 12px;
+}
+
+.data-table th,
+.data-table td {
+  border: 1px solid #e5e7eb;
+  padding: 10px 12px;
+  font-size: 0.9rem;
+  text-align: left;
+}
+
+.data-table th {
+  background-color: #f8fafc;
+  font-weight: 600;
+  color: #475569;
+}
+
+.btn-primary {
+  background-color: #2563eb;
+  color: #ffffff;
+  border: none;
+  padding: 8px 16px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.btn-primary:hover {
+  background-color: #1d4ed8;
+}
+</style>

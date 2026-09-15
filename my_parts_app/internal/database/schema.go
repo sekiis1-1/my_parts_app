@@ -113,6 +113,16 @@ func InitSchema() error {
 		FOREIGN KEY (warehouse_id) REFERENCES warehouses(warehouse_id),
 		FOREIGN KEY (employee_id) REFERENCES employees(employee_id)
 	);
+
+	CREATE TABLE IF NOT EXISTS managed_assets (
+		asset_id TEXT PRIMARY KEY,
+		item_id TEXT NOT NULL,
+		serial_number TEXT UNIQUE NOT NULL,
+		status TEXT NOT NULL DEFAULT '保管中',
+		employee_id TEXT DEFAULT null,
+		FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE,
+		FOREIGN KEY (employee_id) REFERENCES employees(employee_id) ON DELETE SET NULL
+	);
 	`
 
 	if _, err := DB.Exec(schema); err != nil {
@@ -183,6 +193,10 @@ func InitSchema() error {
 		(item_id, warehouse_id, transaction_type, quantity, actual_unit_price, transaction_date, employee_id)
 	VALUES
 		('ITM-RLY-0001', 'WH-001', '入庫', 10, 2260, '2026-09-01 09:00:00', 'EMP-001');
+	INSERT OR IGNORE INTO managed_assets
+		(asset_id, item_id, serial_number, status, employee_id)
+	VALUES
+		('AST-0001', 'ITM-RLY-0001', 'SN-2026-001', '保管中', NULL);
 	`
 
 	// エラーチェックを追加し、初期データ投入失敗を検知できるように変更

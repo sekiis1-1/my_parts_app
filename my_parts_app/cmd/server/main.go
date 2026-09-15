@@ -15,6 +15,8 @@ import (
 	"my_parts_app/internal/handler"
 	"my_parts_app/internal/repository"
 	"my_parts_app/internal/service"
+
+	"github.com/common-nighthawk/go-figure"
 )
 
 func main() {
@@ -122,6 +124,11 @@ func main() {
 
 		fileServer.ServeHTTP(w, r)
 	})
+
+	myFigure1 := figure.NewFigure("Aiwa Elevator", "doom", true)
+	myFigure2 := figure.NewFigure("Parts System", "doom", true)
+	figure.Write(log.Writer(), myFigure1)
+	figure.Write(log.Writer(), myFigure2)
 
 	// 7. サーバー起動
 	addr := fmt.Sprintf(":%d", cfg.Port)

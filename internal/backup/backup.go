@@ -11,85 +11,81 @@ import (
 	"my_parts_app/internal/config"
 )
 
-// StartPeriodicBackup はバックグラウンドで定期バックアップを開始します
-func StartPeriodicBackup(db *sql.DB, cfg *config.Config) {
-	if cfg.BackupIntervalHours <= 0 {
+type BackupManager struct {
+	db  *sql.DB
+	cfg *config.Config
+}
+
+func NewBackupManager(db *sql.DB, cfg *config.Config) *BackupManager {
+	return &BackupManager{db: db, cfg: cfg}
+}
+
+// Start バックアップの定期実行タスクを開始 (ゴルーチン)
+func (m *BackupManager) Start() {
+	if m.cfg.BackupIntervalHours <= 0 {
 		return
 	}
 
-	// 「go func()」により非同期（ゴルーチン）でバックグラウンド実行開始
+	ticker := time.NewTicker(time.Duration(m.cfg.BackupIntervalHours) * time.Hour)
 	go func() {
-		// 1. 起動時に初回バックアップを即時実行
-		if err := performBackup(db, cfg.BackupDir, cfg.RetentionDays); err != nil {
-			log.Printf("[バックアップエラー] %v", err)
-		}
-
-		// 2. 指定時間ごとに発火するタイマー（Ticker）を設定
-		ticker := time.NewTicker(time.Duration(cfg.BackupIntervalHours) * time.Hour)
-		defer ticker.Stop()
+		// 起動時に初回バックアップを実行
+		m.ExecuteBackup()
 
 		for range ticker.C {
-			log.Println("[バックアップ] 定期バックアップ処理を開始します...")
-			if err := performBackup(db, cfg.BackupDir, cfg.RetentionDays); err != nil {
-				log.Printf("[バックアップエラー] %v", err)
-			}
+			m.ExecuteBackup()
 		}
 	}()
 }
 
-// バックアップ実行と世代管理クリーンアップ
-func performBackup(db *sql.DB, backupDir string, retentionDays int) error {
-	// 保存先フォルダの自動生成
-	if err := os.MkdirAll(backupDir, 0755); err != nil {
-		return fmt.Errorf("バックアップフォルダ作成失敗: %w", err)
-	}
-
-	// backup_YYYYMMDD_HHMMSS.sqlite 形式でファイル名を作成
-	timestamp := time.Now().Format("20060102_150405")
-	fileName := fmt.Sprintf("backup_%s.sqlite", timestamp)
-	filePath := filepath.Join(backupDir, fileName)
-
-	// SQLiteの安全なホットバックアップ SQL を実行
-	query := fmt.Sprintf("VACUUM INTO '%s';", filePath)
-	if _, err := db.Exec(query); err != nil {
-		return fmt.Errorf("VACUUM INTO 実行失敗: %w", err)
-	}
-	log.Printf("[バックアップ成功] %s", filePath)
-
-	// 古い世代のファイルを自動削除
-	if retentionDays > 0 {
-		cleanupOldBackups(backupDir, retentionDays)
-	}
-
-	return nil
-}
-
-// 保持期間（retentionDays）を超えたバックアップファイルを削除
-func cleanupOldBackups(backupDir string, retentionDays int) {
-	files, err := os.ReadDir(backupDir)
-	if err != nil {
-		log.Printf("[バックアップクリーンアップエラー] %v", err)
+// ExecuteBackup バックアップの実行および世代管理
+func (m *BackupManager) ExecuteBackup() {
+	if err := os.MkdirAll(m.cfg.BackupDir, 0755); err != nil {
+		log.Printf("[Backup Error] バックアップディレクトリ作成失敗: %v\n", err)
 		return
 	}
 
-	// 削除の基準日時（現在時刻 minus 保持日数）
-	cutoff := time.Now().AddDate(0, 0, -retentionDays)
+	timestamp := time.Now().Format("20060102_150405")
+	backupFileName := fmt.Sprintf("backup_%s.sqlite", timestamp)
+	backupPath := filepath.Join(m.cfg.BackupDir, backupFileName)
+
+	// SQLite VACUUM INTO によるオンラインバックアップ
+	query := fmt.Sprintf("VACUUM INTO '%s'", backupPath)
+	if _, err := m.db.Exec(query); err != nil {
+		log.Printf("[Backup Error] VACUUM INTO 実行失敗: %v\n", err)
+		return
+	}
+	log.Printf("[Backup Success] バックアップを作成しました: %s\n", backupPath)
+
+	// 古いバックアップファイルの削除 (世代管理)
+	m.cleanOldBackups()
+}
+
+func (m *BackupManager) cleanOldBackups() {
+	if m.cfg.BackupRetentionDays <= 0 {
+		return
+	}
+
+	files, err := os.ReadDir(m.cfg.BackupDir)
+	if err != nil {
+		log.Printf("[Backup Error] バックアップディレクトリ参照失敗: %v\n", err)
+		return
+	}
+
+	threshold := time.Now().AddDate(0, 0, -m.cfg.BackupRetentionDays)
 
 	for _, file := range files {
 		if file.IsDir() {
 			continue
 		}
-
 		info, err := file.Info()
 		if err != nil {
 			continue
 		}
 
-		// ファイルの更新日時が基準日時より古い場合削除
-		if info.ModTime().Before(cutoff) {
-			removePath := filepath.Join(backupDir, file.Name())
-			if err := os.Remove(removePath); err == nil {
-				log.Printf("[バックアップ削除] 保持期限切れのため削除: %s", file.Name())
+		if info.ModTime().Before(threshold) {
+			filePath := filepath.Join(m.cfg.BackupDir, file.Name())
+			if err := os.Remove(filePath); err == nil {
+				log.Printf("[Backup Clean] 保持期限切れバックアップを削除しました: %s\n", filePath)
 			}
 		}
 	}

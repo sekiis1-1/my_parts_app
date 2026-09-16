@@ -3,18 +3,18 @@ erDiagram
     Categories ||--|{ SubCategories : "所有"
     SubCategories ||--|{ SmallCategories : "所有"
     SmallCategories ||--|{ Items : "分類"
-    
+
     Suppliers ||--|{ SupplierItems : "取扱設定"
     Items ||--|{ SupplierItems : "仕入先紐付"
 
     Items ||--o{ ItemPrices : "価格改定履歴"
     Suppliers ||--o{ ItemPrices : "単価提供"
-    
+
     Items ||--o{ Stock : "保管"
     Warehouses ||--|{ Stock : "配置"
-    
+
     Items ||--o{ StockTransactions : "変動記録"
-    
+
     Items ||--o{ ManagedAssets : "個体識別"
     Employees ||--o{ ManagedAssets : "貸与"
 
@@ -33,6 +33,8 @@ erDiagram
         string small_category_id PK "小分類ID (品種)"
         string sub_category_id FK "中分類ID"
         string small_category_name "小分類名"
+        int sort_num "ソート番号"
+        string notes "補足"
     }
 
     Items {
@@ -55,18 +57,21 @@ erDiagram
         string supplier_name "仕入先名 / 会社名"
         string contact_person "担当者名"
         string phone "電話番号"
-    }
+        string email "メールアドレス"
+        string notes "備考・メモ"
 
     SupplierItems {
         string supplier_id PK, FK "仕入先ID"
         string item_id PK, FK "品目コード"
-        string supplier_part_number "仕入先側品番"
+        string supplier_item_number "仕入先品番"
         int lead_time_days "標準納入日数"
+        int min_order_qty "最小発注数量"
+        int packing_unit_qty "梱包単位数量"
         boolean is_primary "メイン仕入先フラグ"
     }
 
     ItemPrices {
-        string price_id PK "単価履歴ID "
+        string price_id PK "単価履歴ID"
         string item_id FK "品目コード"
         string supplier_id FK "仕入先ID"
         decimal purchase_price "仕入単価 (仕入値)"

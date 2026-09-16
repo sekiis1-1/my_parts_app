@@ -68,20 +68,44 @@ func (r *supplierRepository) GetAllSuppliers() ([]model.Supplier, error) {
 
 func (r *supplierRepository) UpsertSupplierItem(si *model.SupplierItem) error {
 	query := `
-	INSERT INTO supplier_items (supplier_id, item_id, supplier_item_number, unit_price, lead_time, is_primary)
-	VALUES (?, ?, ?, ?, ?, ?)
+	INSERT INTO supplier_items (supplier_id, item_id, supplier_item_number, lead_time_days, min_order_qty, packing_unit_qty, is_primary)
+	VALUES (?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(supplier_id, item_id) DO UPDATE SET
 		supplier_item_number = excluded.supplier_item_number,
-		unit_price = excluded.unit_price,
-		lead_time = excluded.lead_time,
+		lead_time_days = excluded.lead_time_days,
+		min_order_qty = excluded.min_order_qty,
+		packing_unit_qty = excluded.packing_unit_qty,
 		is_primary = excluded.is_primary;
 	`
-	_, err := r.db.Exec(query, si.SupplierID, si.ItemID, si.SupplierItemNumber, si.UnitPrice, si.LeadTime, si.IsPrimary)
+	_, err := r.db.Exec(query, si.SupplierID, si.ItemID, si.SupplierItemNumber, si.LeadTimeDays, si.MinOrderQty, si.PackingUnitQty, si.IsPrimary)
 	return err
 }
 
 func (r *supplierRepository) GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error) {
-	query := `SELECT supplier_id, item_id, COALESCE(supplier_item_number, ''), unit_price, lead_time, is_primary FROM supplier_items WHERE supplier_id = ? ORDER BY item_id`
+	// item_prices から最新の単価を JOIN して取得
+	query := `
+	SELECT 
+		si.supplier_id, 
+		si.item_id, 
+		COALESCE(si.supplier_item_number, ''), 
+		si.lead_time_days, 
+		si.min_order_qty, 
+		si.packing_unit_qty, 
+		si.is_primary,
+		COALESCE(ip.purchase_price, 0) AS latest_purchase_price
+	FROM supplier_items si
+	LEFT JOIN (
+		SELECT supplier_id, item_id, purchase_price
+		FROM item_prices ip1
+		WHERE start_date = (
+			SELECT MAX(start_date) 
+			FROM item_prices ip2 
+			WHERE ip2.supplier_id = ip1.supplier_id AND ip2.item_id = ip1.item_id
+		)
+	) ip ON si.supplier_id = ip.supplier_id AND si.item_id = ip.item_id
+	WHERE si.supplier_id = ? 
+	ORDER BY si.item_id`
+
 	rows, err := r.db.Query(query, supplierID)
 	if err != nil {
 		return nil, err
@@ -91,7 +115,16 @@ func (r *supplierRepository) GetSupplierItemsBySupplierID(supplierID string) ([]
 	list := make([]model.SupplierItem, 0)
 	for rows.Next() {
 		var si model.SupplierItem
-		if err := rows.Scan(&si.SupplierID, &si.ItemID, &si.SupplierItemNumber, &si.UnitPrice, &si.LeadTime, &si.IsPrimary); err != nil {
+		if err := rows.Scan(
+			&si.SupplierID,
+			&si.ItemID,
+			&si.SupplierItemNumber,
+			&si.LeadTimeDays,
+			&si.MinOrderQty,
+			&si.PackingUnitQty,
+			&si.IsPrimary,
+			&si.LatestPurchasePrice,
+		); err != nil {
 			return nil, err
 		}
 		list = append(list, si)
@@ -100,7 +133,30 @@ func (r *supplierRepository) GetSupplierItemsBySupplierID(supplierID string) ([]
 }
 
 func (r *supplierRepository) GetSupplierItemsByItemID(itemID string) ([]model.SupplierItem, error) {
-	query := `SELECT supplier_id, item_id, COALESCE(supplier_item_number, ''), unit_price, lead_time, is_primary FROM supplier_items WHERE item_id = ? ORDER BY supplier_id`
+	// item_prices から最新の単価を JOIN して取得
+	query := `
+	SELECT 
+		si.supplier_id, 
+		si.item_id, 
+		COALESCE(si.supplier_item_number, ''), 
+		si.lead_time_days, 
+		si.min_order_qty, 
+		si.packing_unit_qty, 
+		si.is_primary,
+		COALESCE(ip.purchase_price, 0) AS latest_purchase_price
+	FROM supplier_items si
+	LEFT JOIN (
+		SELECT supplier_id, item_id, purchase_price
+		FROM item_prices ip1
+		WHERE start_date = (
+			SELECT MAX(start_date) 
+			FROM item_prices ip2 
+			WHERE ip2.supplier_id = ip1.supplier_id AND ip2.item_id = ip1.item_id
+		)
+	) ip ON si.supplier_id = ip.supplier_id AND si.item_id = ip.item_id
+	WHERE si.item_id = ? 
+	ORDER BY si.supplier_id`
+
 	rows, err := r.db.Query(query, itemID)
 	if err != nil {
 		return nil, err
@@ -110,7 +166,16 @@ func (r *supplierRepository) GetSupplierItemsByItemID(itemID string) ([]model.Su
 	list := make([]model.SupplierItem, 0)
 	for rows.Next() {
 		var si model.SupplierItem
-		if err := rows.Scan(&si.SupplierID, &si.ItemID, &si.SupplierItemNumber, &si.UnitPrice, &si.LeadTime, &si.IsPrimary); err != nil {
+		if err := rows.Scan(
+			&si.SupplierID,
+			&si.ItemID,
+			&si.SupplierItemNumber,
+			&si.LeadTimeDays,
+			&si.MinOrderQty,
+			&si.PackingUnitQty,
+			&si.IsPrimary,
+			&si.LatestPurchasePrice,
+		); err != nil {
 			return nil, err
 		}
 		list = append(list, si)
@@ -118,19 +183,19 @@ func (r *supplierRepository) GetSupplierItemsByItemID(itemID string) ([]model.Su
 	return list, nil
 }
 
-// --- Phase 4: ItemPrice (単価履歴) 関連 ---
+// --- Phase 4: ItemPrice (単価履歴・パターン1) 関連 ---
 
 func (r *supplierRepository) AddItemPrice(ip *model.ItemPrice) error {
-	query := `INSERT INTO item_prices (supplier_id, item_id, unit_price, start_date) VALUES (?, ?, ?, ?)`
+	query := `INSERT INTO item_prices (supplier_id, item_id, purchase_price, start_date, revision_reason) VALUES (?, ?, ?, ?, ?)`
 	if ip.StartDate.IsZero() {
 		ip.StartDate = time.Now()
 	}
-	_, err := r.db.Exec(query, ip.SupplierID, ip.ItemID, ip.UnitPrice, ip.StartDate)
+	_, err := r.db.Exec(query, ip.SupplierID, ip.ItemID, ip.PurchasePrice, ip.StartDate, ip.RevisionReason)
 	return err
 }
 
 func (r *supplierRepository) GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error) {
-	query := `SELECT price_id, supplier_id, item_id, unit_price, start_date FROM item_prices WHERE supplier_id = ? AND item_id = ? ORDER BY start_date DESC`
+	query := `SELECT price_id, supplier_id, item_id, purchase_price, start_date, COALESCE(revision_reason, '') FROM item_prices WHERE supplier_id = ? AND item_id = ? ORDER BY start_date DESC`
 	rows, err := r.db.Query(query, supplierID, itemID)
 	if err != nil {
 		return nil, err
@@ -140,7 +205,7 @@ func (r *supplierRepository) GetPriceHistory(supplierID, itemID string) ([]model
 	list := make([]model.ItemPrice, 0)
 	for rows.Next() {
 		var ip model.ItemPrice
-		if err := rows.Scan(&ip.PriceID, &ip.SupplierID, &ip.ItemID, &ip.UnitPrice, &ip.StartDate); err != nil {
+		if err := rows.Scan(&ip.PriceID, &ip.SupplierID, &ip.ItemID, &ip.PurchasePrice, &ip.StartDate, &ip.RevisionReason); err != nil {
 			return nil, err
 		}
 		list = append(list, ip)

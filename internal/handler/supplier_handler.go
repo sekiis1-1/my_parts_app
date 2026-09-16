@@ -86,7 +86,7 @@ func (h *SupplierHandler) HandleSupplierItems(w http.ResponseWriter, r *http.Req
 			return
 		}
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]string{"message": "取扱品目および単価履歴を保存しました"})
+		json.NewEncoder(w).Encode(map[string]string{"message": "取扱品目を保存しました"})
 	default:
 		http.Error(w, "許可されていないメソッドです", http.StatusMethodNotAllowed)
 	}
@@ -95,18 +95,32 @@ func (h *SupplierHandler) HandleSupplierItems(w http.ResponseWriter, r *http.Req
 // HandlePriceHistory: 単価履歴 API (/api/supplier-items/prices)
 func (h *SupplierHandler) HandlePriceHistory(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	if r.Method != http.MethodGet {
+	switch r.Method {
+	case http.MethodGet:
+		supplierID := r.URL.Query().Get("supplier_id")
+		itemID := r.URL.Query().Get("item_id")
+
+		list, err := h.service.GetPriceHistory(supplierID, itemID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		json.NewEncoder(w).Encode(list)
+
+	case http.MethodPost:
+		var ip model.ItemPrice
+		if err := json.NewDecoder(r.Body).Decode(&ip); err != nil {
+			http.Error(w, "無効なリクエストボディです", http.StatusBadRequest)
+			return
+		}
+		if err := h.service.AddItemPrice(&ip); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]string{"message": "価格改定履歴を追加保存しました"})
+
+	default:
 		http.Error(w, "許可されていないメソッドです", http.StatusMethodNotAllowed)
-		return
 	}
-
-	supplierID := r.URL.Query().Get("supplier_id")
-	itemID := r.URL.Query().Get("item_id")
-
-	list, err := h.service.GetPriceHistory(supplierID, itemID)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	json.NewEncoder(w).Encode(list)
 }

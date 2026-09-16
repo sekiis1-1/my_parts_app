@@ -68,8 +68,15 @@ func main() {
 	assetService := service.NewAssetService(assetRepo)
 	assetHandler := handler.NewAssetHandler(assetService)
 
-	csvHandler := handler.NewCsvHandler(itemService, stockService, assetService)
-
+	csvHandler := handler.NewCsvHandler(
+		categoryService,
+		supplierService,
+		warehouseService,
+		employeeService,
+		itemService,
+		stockService,
+		assetService,
+	)
 	// ルーティング設定
 	http.HandleFunc("/api/categories", categoryHandler.HandleCategories)
 	http.HandleFunc("/api/categories/sub", categoryHandler.HandleSubCategories)     // Phase 2 追加

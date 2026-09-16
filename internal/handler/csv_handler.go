@@ -1,27 +1,42 @@
 package handler
 
 import (
+	"bytes"
 	"encoding/csv"
 	"fmt"
+	"io"
+	"my_parts_app/internal/model"
 	"my_parts_app/internal/service"
 	"net/http"
 )
 
 type CsvHandler struct {
-	itemService  service.ItemService
-	stockService service.StockService
-	assetService service.AssetService
+	categoryService  service.CategoryService
+	supplierService  service.SupplierService
+	warehouseService service.WarehouseService
+	employeeService  service.EmployeeService
+	itemService      service.ItemService
+	stockService     service.StockService
+	assetService     service.AssetService
 }
 
 func NewCsvHandler(
+	categoryService service.CategoryService,
+	supplierService service.SupplierService,
+	warehouseService service.WarehouseService,
+	employeeService service.EmployeeService,
 	itemService service.ItemService,
 	stockService service.StockService,
 	assetService service.AssetService,
 ) *CsvHandler {
 	return &CsvHandler{
-		itemService:  itemService,
-		stockService: stockService,
-		assetService: assetService,
+		categoryService:  categoryService,
+		supplierService:  supplierService,
+		warehouseService: warehouseService,
+		employeeService:  employeeService,
+		itemService:      itemService,
+		stockService:     stockService,
+		assetService:     assetService,
 	}
 }
 
@@ -45,6 +60,62 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 	defer writer.Flush()
 
 	switch targetType {
+	// --- 【追加】独立マスタのエクスポート ---
+	case "categories":
+		categories, err := h.categoryService.GetAllCategories()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writer.Write([]string{"カテゴリID", "カテゴリ名"})
+		for _, c := range categories {
+			writer.Write([]string{c.CategoryID, c.CategoryName})
+		}
+
+	case "suppliers":
+		suppliers, err := h.supplierService.GetAllSuppliers()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writer.Write([]string{"仕入先ID", "仕入先名", "担当者名", "電話番号", "メールアドレス", "住所"})
+		for _, s := range suppliers {
+			writer.Write([]string{
+				s.SupplierID,
+				s.SupplierName,
+				s.ContactPerson,
+				s.Phone,
+				s.Email,
+				s.Notes,
+			})
+		}
+
+	case "warehouses":
+		warehouses, err := h.warehouseService.GetAllWarehouses()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writer.Write([]string{"倉庫ID", "倉庫名"})
+		for _, wHouse := range warehouses {
+			writer.Write([]string{
+				wHouse.WarehouseID,
+				wHouse.WarehouseName,
+			})
+		}
+
+	case "employees":
+		employees, err := h.employeeService.GetAllEmployees()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writer.Write([]string{"従業員ID", "従業員名"})
+		for _, e := range employees {
+			writer.Write([]string{e.EmployeeID, e.EmployeeName})
+		}
+
+	// --- 既存の出力処理 ---
 	case "items":
 		items, err := h.itemService.GetAllItems()
 		if err != nil {
@@ -107,10 +178,16 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// HandleImport CSVインポート (簡易実装)
+// HandleImport CSVインポート処理
 func (h *CsvHandler) HandleImport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "許可されていないメソッドです", http.StatusMethodNotAllowed)
+		return
+	}
+
+	targetType := r.FormValue("type")
+	if targetType == "" {
+		http.Error(w, "対象データ種別(type)が指定されていません", http.StatusBadRequest)
 		return
 	}
 
@@ -121,7 +198,15 @@ func (h *CsvHandler) HandleImport(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	reader := csv.NewReader(file)
+	// UTF-8 BOM除去処理
+	buf := new(bytes.Buffer)
+	if _, err := io.Copy(buf, file); err != nil {
+		http.Error(w, "ファイルの読み込みエラー: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	content := bytes.TrimPrefix(buf.Bytes(), []byte{0xEF, 0xBB, 0xBF})
+
+	reader := csv.NewReader(bytes.NewReader(content))
 	records, err := reader.ReadAll()
 	if err != nil {
 		http.Error(w, "CSV解析エラー: "+err.Error(), http.StatusBadRequest)
@@ -129,11 +214,113 @@ func (h *CsvHandler) HandleImport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(records) <= 1 {
-		http.Error(w, "データが存在しません", http.StatusBadRequest)
+		http.Error(w, "インポート対象のデータ行が存在しません", http.StatusBadRequest)
 		return
 	}
 
-	// 1行目はヘッダーとしてスキップし正常レスポンスを返却
+	// ヘッダー行を除くデータ行
+	dataRows := records[1:]
+
+	switch targetType {
+	case "categories":
+		err = h.importCategories(dataRows)
+	case "suppliers":
+		err = h.importSuppliers(dataRows)
+	case "warehouses":
+		err = h.importWarehouses(dataRows)
+	case "employees":
+		err = h.importEmployees(dataRows)
+	default:
+		http.Error(w, "指定されたデータ種別のインポートは未対応です", http.StatusBadRequest)
+		return
+	}
+
+	if err != nil {
+		http.Error(w, fmt.Sprintf("インポート失敗: %v", err), http.StatusBadRequest)
+		return
+	}
+
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("CSVインポート処理が完了しました"))
+	w.Write([]byte("CSVインポート処理が正常に完了しました"))
+}
+
+// --- 【追加】独立マスタ別インポート処理 ---
+
+func (h *CsvHandler) importCategories(rows [][]string) error {
+	for i, row := range rows {
+		if len(row) < 2 {
+			return fmt.Errorf("%d行目: 列数が不足しています", i+2)
+		}
+		cat := model.Category{
+			CategoryID:   row[0],
+			CategoryName: row[1],
+		}
+		if err := h.categoryService.UpsertCategory(&cat); err != nil {
+			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, cat.CategoryID, err)
+		}
+	}
+	return nil
+}
+
+func (h *CsvHandler) importSuppliers(rows [][]string) error {
+	for i, row := range rows {
+		if len(row) < 2 {
+			return fmt.Errorf("%d行目: 列数が不足しています", i+2)
+		}
+		sup := model.Supplier{
+			SupplierID:   row[0],
+			SupplierName: row[1],
+		}
+		if len(row) > 2 {
+			sup.ContactPerson = row[2]
+		}
+		if len(row) > 3 {
+			sup.Phone = row[3]
+		}
+		if len(row) > 4 {
+			sup.Email = row[4]
+		}
+		if len(row) > 5 {
+			sup.Notes = row[5]
+		}
+
+		if err := h.supplierService.UpsertSupplier(&sup); err != nil {
+			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, sup.SupplierID, err)
+		}
+	}
+	return nil
+}
+
+func (h *CsvHandler) importWarehouses(rows [][]string) error {
+	for i, row := range rows {
+		if len(row) < 1 {
+			return fmt.Errorf("%d行目: 列数が不足しています", i+2)
+		}
+		wh := model.Warehouse{
+			WarehouseID:   row[0],
+			WarehouseName: row[1],
+		}
+
+		if err := h.warehouseService.UpsertWarehouse(&wh); err != nil {
+			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, wh.WarehouseID, err)
+		}
+	}
+	return nil
+}
+
+func (h *CsvHandler) importEmployees(rows [][]string) error {
+	for i, row := range rows {
+		if len(row) < 2 {
+			return fmt.Errorf("%d行目: 列数が不足しています", i+2)
+		}
+		emp := model.Employee{
+			EmployeeID:   row[0],
+			EmployeeName: row[1],
+		}
+
+		if err := h.employeeService.UpsertEmployee(&emp); err != nil {
+			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, emp.EmployeeID, err)
+		}
+	}
+	return nil
 }

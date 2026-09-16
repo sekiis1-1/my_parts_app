@@ -13,8 +13,11 @@ type CategoryService interface {
 	// Phase 2 追加メソッド
 	UpsertSubCategory(sub *model.SubCategory) error
 	GetSubCategoriesByCategoryID(categoryID string) ([]model.SubCategory, error)
+	GetAllSubCategories() ([]model.SubCategory, error)
+
 	UpsertSmallCategory(small *model.SmallCategory) error
 	GetSmallCategoriesBySubCategoryID(subCategoryID string) ([]model.SmallCategory, error)
+	GetAllSmallCategories() ([]model.SmallCategory, error)
 }
 
 type categoryService struct {
@@ -52,6 +55,10 @@ func (s *categoryService) GetSubCategoriesByCategoryID(categoryID string) ([]mod
 	return s.repo.GetSubCategoriesByCategoryID(categoryID)
 }
 
+func (s *categoryService) GetAllSubCategories() ([]model.SubCategory, error) {
+	return s.repo.GetAllSubCategories()
+}
+
 // --- 小分類 Service ---
 
 func (s *categoryService) UpsertSmallCategory(small *model.SmallCategory) error {
@@ -66,4 +73,8 @@ func (s *categoryService) GetSmallCategoriesBySubCategoryID(subCategoryID string
 		return nil, fmt.Errorf("sub_category_id は必須です")
 	}
 	return s.repo.GetSmallCategoriesBySubCategoryID(subCategoryID)
+}
+
+func (s *categoryService) GetAllSmallCategories() ([]model.SmallCategory, error) {
+	return s.repo.GetAllSmallCategories()
 }

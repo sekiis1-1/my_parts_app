@@ -8,6 +8,7 @@ import (
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/service"
 	"net/http"
+	"strconv"
 )
 
 type CsvHandler struct {
@@ -60,7 +61,7 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 	defer writer.Flush()
 
 	switch targetType {
-	// --- 【追加】独立マスタのエクスポート ---
+	// --- 独立マスタのエクスポート ---
 	case "categories":
 		categories, err := h.categoryService.GetAllCategories()
 		if err != nil {
@@ -70,6 +71,36 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 		writer.Write([]string{"カテゴリID", "カテゴリ名"})
 		for _, c := range categories {
 			writer.Write([]string{c.CategoryID, c.CategoryName})
+		}
+
+	// --- 中分類マスタ エクスポート ---
+	case "sub_categories":
+		subCategories, err := h.categoryService.GetAllSubCategories()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writer.Write([]string{"中分類ID", "大分類ID", "中分類名"})
+		for _, sub := range subCategories {
+			writer.Write([]string{sub.SubCategoryID, sub.CategoryID, sub.SubCategoryName})
+		}
+
+	// --- 小分類マスタ エクスポート ---
+	case "small_categories":
+		smallCategories, err := h.categoryService.GetAllSmallCategories()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writer.Write([]string{"小分類ID", "中分類ID", "小分類名", "ソート順", "備考"})
+		for _, sm := range smallCategories {
+			writer.Write([]string{
+				sm.SmallCategoryID,
+				sm.SubCategoryID,
+				sm.SmallCategoryName,
+				strconv.Itoa(sm.SortNum),
+				sm.Notes,
+			})
 		}
 
 	case "suppliers":
@@ -224,6 +255,10 @@ func (h *CsvHandler) HandleImport(w http.ResponseWriter, r *http.Request) {
 	switch targetType {
 	case "categories":
 		err = h.importCategories(dataRows)
+	case "sub_categories": // 【追加】
+		err = h.importSubCategories(dataRows)
+	case "small_categories": // 【追加】
+		err = h.importSmallCategories(dataRows)
 	case "suppliers":
 		err = h.importSuppliers(dataRows)
 	case "warehouses":
@@ -244,7 +279,7 @@ func (h *CsvHandler) HandleImport(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("CSVインポート処理が正常に完了しました"))
 }
 
-// --- 【追加】独立マスタ別インポート処理 ---
+// --- 独立マスタ別インポート処理 ---
 
 func (h *CsvHandler) importCategories(rows [][]string) error {
 	for i, row := range rows {
@@ -257,6 +292,60 @@ func (h *CsvHandler) importCategories(rows [][]string) error {
 		}
 		if err := h.categoryService.UpsertCategory(&cat); err != nil {
 			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, cat.CategoryID, err)
+		}
+	}
+	return nil
+}
+
+// 【追加】中分類インポート関数
+func (h *CsvHandler) importSubCategories(rows [][]string) error {
+	for i, row := range rows {
+		if len(row) < 3 {
+			return fmt.Errorf("%d行目: 列数が不足しています (中分類ID, 大分類ID, 中分類名が必要)", i+2)
+		}
+		subCat := model.SubCategory{
+			SubCategoryID:   row[0],
+			CategoryID:      row[1],
+			SubCategoryName: row[2],
+		}
+		if err := h.categoryService.UpsertSubCategory(&subCat); err != nil {
+			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, subCat.SubCategoryID, err)
+		}
+	}
+	return nil
+}
+
+// 【追加】小分類インポート関数
+func (h *CsvHandler) importSmallCategories(rows [][]string) error {
+	for i, row := range rows {
+		if len(row) < 3 {
+			return fmt.Errorf("%d行目: 列数が不足しています (小分類ID, 中分類ID, 小分類名が必要)", i+2)
+		}
+
+		sortNum := 0
+		if len(row) > 3 && row[3] != "" {
+			var err error
+			sortNum, err = strconv.Atoi(row[3])
+			if err != nil {
+				return fmt.Errorf("%d行目: ソート順は数値で指定してください", i+2)
+			}
+		}
+
+		notes := ""
+		if len(row) > 4 {
+			notes = row[4]
+		}
+
+		smallCat := model.SmallCategory{
+			SmallCategoryID:   row[0],
+			SubCategoryID:     row[1],
+			SmallCategoryName: row[2],
+			SortNum:           sortNum,
+			Notes:             notes,
+		}
+
+		if err := h.categoryService.UpsertSmallCategory(&smallCat); err != nil {
+			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, smallCat.SmallCategoryID, err)
 		}
 	}
 	return nil

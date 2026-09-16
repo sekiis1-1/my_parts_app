@@ -7,9 +7,11 @@
       <h3>データエクスポート（ダウンロード）</h3>
       <p class="description">指定したマスタ・データのCSVファイルをダウンロードします。</p>
 
-      <h4>独立マスタ（基本情報）</h4>
+      <h4>分類・基本マスタ</h4>
       <div class="action-grid mb-15">
         <button @click="downloadCsv('categories')" class="btn-primary">大分類カテゴリ CSV出力</button>
+        <button @click="downloadCsv('sub_categories')" class="btn-primary">中分類カテゴリ CSV出力</button>
+        <button @click="downloadCsv('small_categories')" class="btn-primary">小分類カテゴリ CSV出力</button>
         <button @click="downloadCsv('suppliers')" class="btn-primary">仕入先マスタ CSV出力</button>
         <button @click="downloadCsv('warehouses')" class="btn-primary">倉庫マスタ CSV出力</button>
         <button @click="downloadCsv('employees')" class="btn-primary">従業員マスタ CSV出力</button>
@@ -28,7 +30,7 @@
       <h3>データインポート（一括登録・更新）</h3>
       <p class="description">
         CSVファイルをアップロードしてデータを一括登録します。<br />
-        <span class="notice">※ データの整合性を保つため、①独立マスタ ➔ ②品目マスタ ➔ ③在庫・資産データの順で登録を行ってください。</span>
+        <span class="notice">※ 外部キー制約保護のため「①大分類 ➔ ②中分類 ➔ ③小分類 ➔ ④品目マスタ」の順序で登録してください。</span>
       </p>
       <form @submit.prevent="uploadCsv" class="form-container">
         <div class="form-row">
@@ -36,13 +38,17 @@
             対象データ種別:
             <select v-model="targetType" required>
               <option value="">選択してください</option>
-              <optgroup label="1. 独立マスタ（推奨）">
+              <optgroup label="1. 分類階層マスタ">
                 <option value="categories">大分類カテゴリマスタ</option>
+                <option value="sub_categories">中分類カテゴリマスタ</option>
+                <option value="small_categories">小分類カテゴリマスタ</option>
+              </optgroup>
+              <optgroup label="2. 独立基本マスタ">
                 <option value="suppliers">仕入先マスタ</option>
                 <option value="warehouses">倉庫マスタ</option>
                 <option value="employees">従業員マスタ</option>
               </optgroup>
-              <optgroup label="2. 品目・業務データ">
+              <optgroup label="3. 品目・業務データ">
                 <option value="items" disabled>品目マスタ (次フェーズ実装予定)</option>
                 <option value="stocks" disabled>在庫データ (次フェーズ実装予定)</option>
                 <option value="assets" disabled>社内資産データ (次フェーズ実装予定)</option>

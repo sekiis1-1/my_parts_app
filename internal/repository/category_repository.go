@@ -12,8 +12,11 @@ type CategoryRepository interface {
 	// Phase 2 追加メソッド
 	UpsertSubCategory(sub *model.SubCategory) error
 	GetSubCategoriesByCategoryID(categoryID string) ([]model.SubCategory, error)
+	GetAllSubCategories() ([]model.SubCategory, error)
+
 	UpsertSmallCategory(small *model.SmallCategory) error
 	GetSmallCategoriesBySubCategoryID(subCategoryID string) ([]model.SmallCategory, error)
+	GetAllSmallCategories() ([]model.SmallCategory, error)
 }
 
 type categoryRepository struct {
@@ -87,6 +90,26 @@ func (r *categoryRepository) GetSubCategoriesByCategoryID(categoryID string) ([]
 	return list, nil
 }
 
+// GetAllSubCategories 中分類の全件取得 (CSVエクスポート用)
+func (r *categoryRepository) GetAllSubCategories() ([]model.SubCategory, error) {
+	query := `SELECT sub_category_id, category_id, sub_category_name FROM sub_categories ORDER BY sub_category_id`
+	rows, err := r.db.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := make([]model.SubCategory, 0)
+	for rows.Next() {
+		var sub model.SubCategory
+		if err := rows.Scan(&sub.SubCategoryID, &sub.CategoryID, &sub.SubCategoryName); err != nil {
+			return nil, err
+		}
+		list = append(list, sub)
+	}
+	return list, nil
+}
+
 // --- 小分類 Repository ---
 
 func (r *categoryRepository) UpsertSmallCategory(small *model.SmallCategory) error {
@@ -106,6 +129,26 @@ func (r *categoryRepository) UpsertSmallCategory(small *model.SmallCategory) err
 func (r *categoryRepository) GetSmallCategoriesBySubCategoryID(subCategoryID string) ([]model.SmallCategory, error) {
 	query := `SELECT small_category_id, sub_category_id, small_category_name, sort_num, COALESCE(notes, '') FROM small_categories WHERE sub_category_id = ? ORDER BY sort_num, small_category_id`
 	rows, err := r.db.Query(query, subCategoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := make([]model.SmallCategory, 0)
+	for rows.Next() {
+		var small model.SmallCategory
+		if err := rows.Scan(&small.SmallCategoryID, &small.SubCategoryID, &small.SmallCategoryName, &small.SortNum, &small.Notes); err != nil {
+			return nil, err
+		}
+		list = append(list, small)
+	}
+	return list, nil
+}
+
+// GetAllSmallCategories 小分類の全件取得 (CSVエクスポート用)
+func (r *categoryRepository) GetAllSmallCategories() ([]model.SmallCategory, error) {
+	query := `SELECT small_category_id, sub_category_id, small_category_name, sort_num, COALESCE(notes, '') FROM small_categories ORDER BY sort_num, small_category_id`
+	rows, err := r.db.Query(query)
 	if err != nil {
 		return nil, err
 	}

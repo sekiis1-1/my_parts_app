@@ -44,6 +44,8 @@ func InitSchema() error {
 		selling_price_updated_at DATETIME,
 		reorder_point INTEGER DEFAULT 0,
 		is_asset_managed INTEGER DEFAULT 0,
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 		FOREIGN KEY (small_category_id) REFERENCES small_categories(small_category_id)
 	);
 
@@ -60,8 +62,9 @@ func InitSchema() error {
 		supplier_id TEXT NOT NULL,
 		item_id TEXT NOT NULL,
 		supplier_item_number TEXT,
-		unit_price REAL DEFAULT 0,
-		lead_time INTEGER DEFAULT 0,
+		lead_time_days INTEGER DEFAULT 0,
+		min_order_qty INTEGER DEFAULT 1,
+		packing_unit_qty INTEGER DEFAULT 1,
 		is_primary INTEGER DEFAULT 0,
 		PRIMARY KEY (supplier_id, item_id),
 		FOREIGN KEY (supplier_id) REFERENCES suppliers(supplier_id) ON DELETE CASCADE,
@@ -70,10 +73,11 @@ func InitSchema() error {
 
 	CREATE TABLE IF NOT EXISTS item_prices (
 		price_id INTEGER PRIMARY KEY AUTOINCREMENT,
-		supplier_id TEXT NOT NULL,
 		item_id TEXT NOT NULL,
-		unit_price REAL DEFAULT 0,
+		supplier_id TEXT NOT NULL,
+		purchase_price REAL DEFAULT 0,
 		start_date DATETIME NOT NULL,
+		revision_reason string,
 		FOREIGN KEY (supplier_id) REFERENCES suppliers(supplier_id) ON DELETE CASCADE,
 		FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE
 	);
@@ -161,17 +165,16 @@ func InitSchema() error {
 
 	-- 取扱品目と単価履歴のシードデータ
 	INSERT OR IGNORE INTO supplier_items
-		(supplier_id, item_id, supplier_item_number, unit_price, lead_time, is_primary)
+		(supplier_id, item_id, supplier_item_number, lead_time_days, min_order_qty, packing_unit_qty, is_primary)
 	VALUES
-		('SUP-003', 'ITM-MOT-0001', 'SK50-2', 109400, 0, 1),
-		('SUP-002', 'ITM-RLY-0001', 'SH-4 ｺｲﾙAC100V 4A', 2260, 5, 1);
+		('SUP-003', 'ITM-MOT-0001', 'SK50-2', 0, 1, 1, 1),
+		('SUP-002', 'ITM-RLY-0001', 'SH-4 ｺｲﾙAC100V 4A', 5, 1, 1, 1);
 
 	INSERT OR IGNORE INTO item_prices
-		(supplier_id, item_id, unit_price, start_date)
+		(supplier_id, item_id, purchase_price, start_date, revision_reason)
 	VALUES
-		('SUP-003', 'ITM-MOT-0001', 109400, '2026-07-01'),
-		('SUP-002', 'ITM-RLY-0001', 2260, '2026-05-13');
-
+		('SUP-003', 'ITM-MOT-0001', 109400, '2026-07-01', '初期登録'),
+		('SUP-002', 'ITM-RLY-0001', 2260, '2026-05-13', '初期登録');
 
 	INSERT OR IGNORE INTO warehouses
 		(warehouse_id, warehouse_name)
@@ -189,10 +192,11 @@ func InitSchema() error {
 	VALUES
 		('ITM-RLY-0001', 'WH-001', 10, 'A-01-02');
 
-		INSERT OR IGNORE INTO stock_transactions
+	INSERT OR IGNORE INTO stock_transactions
 		(item_id, warehouse_id, transaction_type, quantity, actual_unit_price, transaction_date, employee_id)
 	VALUES
 		('ITM-RLY-0001', 'WH-001', '入庫', 10, 2260, '2026-09-01 09:00:00', 'EMP-001');
+
 	INSERT OR IGNORE INTO managed_assets
 		(asset_id, item_id, serial_number, status, employee_id)
 	VALUES

@@ -9,6 +9,8 @@ import (
 	"my_parts_app/internal/service"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 )
 
 type CsvHandler struct {
@@ -153,16 +155,39 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		writer.Write([]string{"品目コード", "品名", "メーカー", "型式", "単位", "売価", "発注点", "個体管理対象"})
+		writer.Write([]string{
+			"品目コード",
+			"小分類ID",
+			"品目タイプ",
+			"メーカー",
+			"品名",
+			"型式",
+			"補足",
+			"単位",
+			"売価",
+			"売価更新日",
+			"発注点",
+			"個体管理対象",
+		})
+
 		for _, item := range items {
+			updatedAtStr := ""
+			if !item.SellingPriceUpdatedAt.IsZero() {
+				updatedAtStr = item.SellingPriceUpdatedAt.Format("2006-01-02 15:04:05")
+			}
+
 			writer.Write([]string{
 				item.ItemID,
-				item.ItemName,
+				item.SmallCategoryID,
+				item.ItemType,
 				item.Maker,
+				item.ItemName,
 				item.ItemNumber,
+				item.Notes,
 				item.Unit,
-				fmt.Sprintf("%d", item.SellingPrice),
-				fmt.Sprintf("%d", item.ReorderPoint),
+				fmt.Sprintf("%.2f", item.SellingPrice),
+				updatedAtStr,
+				strconv.Itoa(item.ReorderPoint),
 				fmt.Sprintf("%t", item.IsAssetManaged),
 			})
 		}
@@ -255,9 +280,9 @@ func (h *CsvHandler) HandleImport(w http.ResponseWriter, r *http.Request) {
 	switch targetType {
 	case "categories":
 		err = h.importCategories(dataRows)
-	case "sub_categories": // 【追加】
+	case "sub_categories":
 		err = h.importSubCategories(dataRows)
-	case "small_categories": // 【追加】
+	case "small_categories":
 		err = h.importSmallCategories(dataRows)
 	case "suppliers":
 		err = h.importSuppliers(dataRows)
@@ -265,6 +290,8 @@ func (h *CsvHandler) HandleImport(w http.ResponseWriter, r *http.Request) {
 		err = h.importWarehouses(dataRows)
 	case "employees":
 		err = h.importEmployees(dataRows)
+	case "items":
+		err = h.importItems(dataRows)
 	default:
 		http.Error(w, "指定されたデータ種別のインポートは未対応です", http.StatusBadRequest)
 		return
@@ -412,4 +439,134 @@ func (h *CsvHandler) importEmployees(rows [][]string) error {
 		}
 	}
 	return nil
+}
+
+// importItems 品目マスタのCSVインポート処理（自動補正・デフォルト値・スキップ判定対応）
+func (h *CsvHandler) importItems(rows [][]string) error {
+	for i, row := range rows {
+		// 安全に列データを取得するヘルパー関数
+		getCol := func(idx int) string {
+			if idx < len(row) {
+				return strings.TrimSpace(row[idx])
+			}
+			return ""
+		}
+
+		// 全角スペースを半角スペースに変換
+		itemName := strings.ReplaceAll(getCol(4), " ", " ")
+		itemNameTrimmed := strings.TrimSpace(itemName)
+
+		itemNumber := strings.ReplaceAll(getCol(5), " ", " ")
+		itemNumberTrimmed := strings.TrimSpace(itemNumber)
+
+		// 品名・型式の両方が空の場合はスキップ
+		if itemNameTrimmed == "" && itemNumberTrimmed == "" {
+			continue
+		}
+
+		itemID := getCol(0)
+
+		smallCategoryID := getCol(1)
+		if smallCategoryID == "" {
+			smallCategoryID = "NOT"
+		}
+
+		itemType := getCol(2)
+		if itemType == "" {
+			itemType = "PARTS"
+		}
+
+		maker := getCol(3)
+		notes := getCol(6)
+
+		unit := getCol(7)
+		if unit == "" {
+			unit = "個"
+		}
+
+		sellingPrice := 0.0
+		if rawPrice := getCol(8); rawPrice != "" {
+			parsedPrice, err := parseCurrencyString(rawPrice)
+			if err != nil {
+				return fmt.Errorf("%d行目: 売価パースエラー: %w", i+2, err)
+			}
+			sellingPrice = parsedPrice
+		}
+
+		var sellingPriceUpdatedAt time.Time
+		if rawDate := getCol(9); rawDate != "" {
+			if t, err := time.Parse("2006-01-02 15:04:05", rawDate); err == nil {
+				sellingPriceUpdatedAt = t
+			} else if t, err := time.Parse("2006-01-02", rawDate); err == nil {
+				sellingPriceUpdatedAt = t
+			} else {
+				return fmt.Errorf("%d行目: 売価更新日のフォーマットが不正です: %s", i+2, rawDate)
+			}
+		}
+
+		reorderPoint := 0
+		if rawRP := getCol(10); rawRP != "" {
+			rp, err := strconv.Atoi(rawRP)
+			if err != nil {
+				return fmt.Errorf("%d行目: 発注点は数値で指定してください: %w", i+2, err)
+			}
+			reorderPoint = rp
+		}
+
+		isAssetManaged := false
+		if rawAsset := strings.ToLower(getCol(11)); rawAsset != "" {
+			isAssetManaged = rawAsset == "1" || rawAsset == "true" || rawAsset == "真"
+		}
+
+		// ItemID自動採番判定
+		if itemID == "" {
+			var existingItem *model.Item
+			if itemNumberTrimmed != "" {
+				existingItem, _ = h.itemService.GetItemByItemNumber(itemNumberTrimmed)
+			}
+
+			if existingItem != nil {
+				itemID = existingItem.ItemID
+			} else {
+				nextID, err := h.itemService.GenerateNextItemID(smallCategoryID)
+				if err != nil {
+					return fmt.Errorf("%d行目: 品目IDの自動採番に失敗しました: %w", i+2, err)
+				}
+				itemID = nextID
+			}
+		}
+
+		// モデル構築 (CreatedAt / UpdatedAt は Service / Repo 層で自動処理)
+		item := model.Item{
+			ItemID:                itemID,
+			SmallCategoryID:       smallCategoryID,
+			ItemType:              itemType,
+			Maker:                 maker,
+			ItemName:              itemNameTrimmed,
+			ItemNumber:            itemNumberTrimmed,
+			Notes:                 notes,
+			Unit:                  unit,
+			SellingPrice:          sellingPrice,
+			SellingPriceUpdatedAt: &sellingPriceUpdatedAt,
+			ReorderPoint:          reorderPoint,
+			IsAssetManaged:        isAssetManaged,
+		}
+
+		if err := h.itemService.UpsertItem(&item); err != nil {
+			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, item.ItemID, err)
+		}
+	}
+	return nil
+}
+
+func parseCurrencyString(val string) (float64, error) {
+	// 除去したい文字を一括置換 (半角/全角の￥、カンマ、半角/全角スペース)
+	r := strings.NewReplacer("¥", "", "￥", "", ",", "", " ", "", " ", "")
+	cleaned := strings.TrimSpace(r.Replace(val))
+
+	if cleaned == "" {
+		return 0, nil
+	}
+
+	return strconv.ParseFloat(cleaned, 64)
 }

@@ -44,6 +44,8 @@ func InitSchema() error {
 		selling_price_updated_at DATETIME,
 		reorder_point INTEGER DEFAULT 0,
 		is_asset_managed INTEGER DEFAULT 0,
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 		FOREIGN KEY (small_category_id) REFERENCES small_categories(small_category_id)
 	);
 

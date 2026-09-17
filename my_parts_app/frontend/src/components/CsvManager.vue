@@ -30,7 +30,7 @@
       <h3>データインポート（一括登録・更新）</h3>
       <p class="description">
         CSVファイルをアップロードしてデータを一括登録します。<br />
-        <span class="notice">※ 外部キー制約保護のため「①大分類 ➔ ②中分類 ➔ ③小分類 ➔ ④品目マスタ」の順序で登録してください。</span>
+        <span class="notice">※ 外部キー制約保護のため「①独立・分類マスタ ➔ ②品目マスタ ➔ ③在庫・資産データ」の順序で登録してください。</span>
       </p>
       <form @submit.prevent="uploadCsv" class="form-container">
         <div class="form-row">
@@ -48,8 +48,10 @@
                 <option value="warehouses">倉庫マスタ</option>
                 <option value="employees">従業員マスタ</option>
               </optgroup>
-              <optgroup label="3. 品目・業務データ">
-                <option value="items" disabled>品目マスタ (次フェーズ実装予定)</option>
+              <optgroup label="3. 中核マスタ">
+                <option value="items">品目マスタ</option>
+              </optgroup>
+              <optgroup label="4. 業務データ">
                 <option value="stocks" disabled>在庫データ (次フェーズ実装予定)</option>
                 <option value="assets" disabled>社内資産データ (次フェーズ実装予定)</option>
               </optgroup>

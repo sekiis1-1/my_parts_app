@@ -15,4 +15,6 @@ type Item struct {
 	SellingPriceUpdatedAt *time.Time `json:"selling_price_updated_at,omitempty"`
 	ReorderPoint          int        `json:"reorder_point"`
 	IsAssetManaged        bool       `json:"is_asset_managed"`
+	CreatedAt             time.Time  `json:"created_at"`
+	UpdatedAt             time.Time  `json:"updated_at"`
 }

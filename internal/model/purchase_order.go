@@ -10,8 +10,8 @@ type PurchaseOrder struct {
 	EmployeeID         string    `json:"employee_id"`
 	SiteName           string    `json:"site_name"`
 	AssignedEmployeeID string    `json:"assigned_employee_id"`
-	ShippingFee        float64   `json:"shipping_fee"`
-	Status             string    `json:"status"` // ORDERED / PARTIAL / RECEIVED / CANCELLED
+	ShippingFee        float64   `json:"shipping_fee"` // 全明細の送料合計額
+	Status             string    `json:"status"`       // ORDERED / PARTIAL / RECEIVED / CANCELLED
 	Notes              string    `json:"notes"`
 	CreatedAt          time.Time `json:"created_at"`
 	UpdatedAt          time.Time `json:"updated_at"`
@@ -23,13 +23,14 @@ type PurchaseOrder struct {
 	Items                []PurchaseOrderItem `json:"items,omitempty"`
 }
 
-// PurchaseOrderItem 発注明细構造体
+// PurchaseOrderItem 発注明細構造体
 type PurchaseOrderItem struct {
 	OrderItemID int        `json:"order_item_id"`
 	OrderID     int        `json:"order_id"`
 	ItemID      string     `json:"item_id"`
 	Quantity    int        `json:"quantity"`
 	UnitPrice   float64    `json:"unit_price"`
+	ShippingFee float64    `json:"shipping_fee"`          // ★明細ごとの送料を追加
 	ReceivedAt  *time.Time `json:"received_at,omitempty"` // 未入荷時は nil (NULL)
 	ShippedAt   *time.Time `json:"shipped_at,omitempty"`  // 未発送時は nil (NULL)
 	ItemNotes   string     `json:"item_notes"`
@@ -41,4 +42,24 @@ type PurchaseOrderItem struct {
 	ItemName   string `json:"item_name,omitempty"`
 	ItemNumber string `json:"item_number,omitempty"`
 	Unit       string `json:"unit,omitempty"`
+}
+
+// BulkCreatePurchaseOrderInput 現場起点での一括発注用リクエスト構造体
+type BulkCreatePurchaseOrderInput struct {
+	OrderDate          string                        `json:"order_date"`
+	EmployeeID         string                        `json:"employee_id"`
+	SiteName           string                        `json:"site_name"`
+	AssignedEmployeeID string                        `json:"assigned_employee_id"`
+	Notes              string                        `json:"notes"`
+	Items              []BulkCreatePurchaseItemInput `json:"items"`
+}
+
+// BulkCreatePurchaseItemInput 一括発注時の明細要素
+type BulkCreatePurchaseItemInput struct {
+	SupplierID  string  `json:"supplier_id"` // ★明細単位で仕入先を指定
+	ItemID      string  `json:"item_id"`
+	Quantity    int     `json:"quantity"`
+	UnitPrice   float64 `json:"unit_price"`
+	ShippingFee float64 `json:"shipping_fee"` // ★明細ごとの送料
+	ItemNotes   string  `json:"item_notes"`
 }

@@ -55,7 +55,8 @@ func NewRouter(h Handlers, frontendFS fs.FS) *http.ServeMux {
 	mux.HandleFunc("/api/assets/return", h.Asset.HandleReturn)
 	mux.HandleFunc("/api/assets/employee", h.Asset.HandleEmployeeAssets)
 
-	// 7. 発注・入荷管理 (追加)
+	// 7. 発注・入荷管理
+	mux.HandleFunc("/api/purchase-orders/bulk", h.PurchaseOrder.CreateBulkOrders) // ★一括発注ルートを追加
 	mux.HandleFunc("/api/purchase-orders", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			h.PurchaseOrder.CreateOrder(w, r)

@@ -9,6 +9,7 @@ import (
 
 type PurchaseOrderService interface {
 	CreateOrder(order *model.PurchaseOrder) error
+	CreateBulkOrders(input *model.BulkCreatePurchaseOrderInput) ([]*model.PurchaseOrder, error) // ★追加
 	GetOrderByID(orderID int) (*model.PurchaseOrder, error)
 	GetAllOrders() ([]model.PurchaseOrder, error)
 	ReceiveOrderItem(orderID, orderItemID int, warehouseID, employeeID string) error
@@ -26,7 +27,7 @@ func NewPurchaseOrderService(poRepo repository.PurchaseOrderRepository, stockRep
 	}
 }
 
-// CreateOrder 発注登録処理
+// CreateOrder 単一の発注登録処理
 func (s *purchaseOrderService) CreateOrder(order *model.PurchaseOrder) error {
 	if order.SupplierID == "" || order.EmployeeID == "" {
 		return fmt.Errorf("仕入先および担当従業員は必須です")
@@ -37,6 +38,15 @@ func (s *purchaseOrderService) CreateOrder(order *model.PurchaseOrder) error {
 
 	if order.Status == "" {
 		order.Status = "ORDERED"
+	}
+
+	// 各明細の送料から全体の合計送料を自動計算（指定がない場合の補完）
+	if order.ShippingFee == 0 {
+		var totalFee float64
+		for _, item := range order.Items {
+			totalFee += item.ShippingFee
+		}
+		order.ShippingFee = totalFee
 	}
 
 	tx, err := s.poRepo.GetDB().Begin()
@@ -50,6 +60,74 @@ func (s *purchaseOrderService) CreateOrder(order *model.PurchaseOrder) error {
 	}
 
 	return tx.Commit()
+}
+
+// CreateBulkOrders 一括発注登録（仕入先ごとに自動分割して作成）
+func (s *purchaseOrderService) CreateBulkOrders(input *model.BulkCreatePurchaseOrderInput) ([]*model.PurchaseOrder, error) {
+	if input.EmployeeID == "" {
+		return nil, fmt.Errorf("発注担当者は必須です")
+	}
+	if len(input.Items) == 0 {
+		return nil, fmt.Errorf("明細が1件も指定されていません")
+	}
+
+	// 1. 明細を SupplierID ごとにグループ化
+	groupedItems := make(map[string][]model.BulkCreatePurchaseItemInput)
+	for _, item := range input.Items {
+		if item.SupplierID == "" {
+			return nil, fmt.Errorf("全明細の仕入先を指定してください")
+		}
+		groupedItems[item.SupplierID] = append(groupedItems[item.SupplierID], item)
+	}
+
+	tx, err := s.poRepo.GetDB().Begin()
+	if err != nil {
+		return nil, fmt.Errorf("トランザクション開始エラー: %w", err)
+	}
+	defer tx.Rollback()
+
+	var createdOrders []*model.PurchaseOrder
+
+	// 2. 仕入先ごとに PurchaseOrder ヘッダーと明細を作成
+	for supplierID, items := range groupedItems {
+		var totalShippingFee float64
+		var poItems []model.PurchaseOrderItem
+
+		for _, item := range items {
+			totalShippingFee += item.ShippingFee
+			poItems = append(poItems, model.PurchaseOrderItem{
+				ItemID:      item.ItemID,
+				Quantity:    item.Quantity,
+				UnitPrice:   item.UnitPrice,
+				ShippingFee: item.ShippingFee,
+				ItemNotes:   item.ItemNotes,
+			})
+		}
+
+		po := &model.PurchaseOrder{
+			OrderDate:          input.OrderDate,
+			SupplierID:         supplierID,
+			EmployeeID:         input.EmployeeID,
+			SiteName:           input.SiteName,
+			AssignedEmployeeID: input.AssignedEmployeeID,
+			ShippingFee:        totalShippingFee,
+			Status:             "ORDERED",
+			Notes:              input.Notes,
+			Items:              poItems,
+		}
+
+		if err := s.poRepo.CreateOrder(tx, po); err != nil {
+			return nil, fmt.Errorf("仕入先(%s)の発注作成失敗: %w", supplierID, err)
+		}
+
+		createdOrders = append(createdOrders, po)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("コミットエラー: %w", err)
+	}
+
+	return createdOrders, nil
 }
 
 func (s *purchaseOrderService) GetOrderByID(orderID int) (*model.PurchaseOrder, error) {

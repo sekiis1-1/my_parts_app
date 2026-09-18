@@ -24,7 +24,7 @@ type ReceiveRequest struct {
 	EmployeeID  string `json:"employee_id"`
 }
 
-// CreateOrder 発注情報の新規登録 (POST /api/purchase-orders)
+// CreateOrder 単一の発注情報の新規登録 (POST /api/purchase-orders)
 func (h *PurchaseOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -47,6 +47,30 @@ func (h *PurchaseOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Reques
 	json.NewEncoder(w).Encode(order)
 }
 
+// CreateBulkOrders 一括発注情報の新規登録 (POST /api/purchase-orders/bulk)
+func (h *PurchaseOrderHandler) CreateBulkOrders(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var input model.BulkCreatePurchaseOrderInput
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		http.Error(w, "無効なリクエストボディです: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	createdOrders, err := h.poService.CreateBulkOrders(&input)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(createdOrders)
+}
+
 // GetAllOrders 一覧取得 (GET /api/purchase-orders)
 func (h *PurchaseOrderHandler) GetAllOrders(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -64,7 +88,7 @@ func (h *PurchaseOrderHandler) GetAllOrders(w http.ResponseWriter, r *http.Reque
 	json.NewEncoder(w).Encode(orders)
 }
 
-// GetOrderByID または 入荷処理 のルーティング用分岐ハンドラー
+// HandleOrderByID 詳細取得・入荷処理用ハンドラー
 // GET  /api/purchase-orders/{id}
 // POST /api/purchase-orders/{id}/items/{item_id}/receive
 func (h *PurchaseOrderHandler) HandleOrderByID(w http.ResponseWriter, r *http.Request) {

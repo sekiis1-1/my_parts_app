@@ -54,10 +54,11 @@ func (r *purchaseOrderRepository) CreateOrder(tx *sql.Tx, order *model.PurchaseO
 	}
 	order.OrderID = int(orderID)
 
+	// shipping_fee を INSERT に追加
 	queryItem := `
 		INSERT INTO purchase_order_items (
-			order_id, item_id, quantity, unit_price, item_notes
-		) VALUES (?, ?, ?, ?, ?)`
+			order_id, item_id, quantity, unit_price, shipping_fee, item_notes
+		) VALUES (?, ?, ?, ?, ?, ?)`
 
 	stmt, err := tx.Prepare(queryItem)
 	if err != nil {
@@ -71,6 +72,7 @@ func (r *purchaseOrderRepository) CreateOrder(tx *sql.Tx, order *model.PurchaseO
 			item.ItemID,
 			item.Quantity,
 			item.UnitPrice,
+			item.ShippingFee, // ★追加
 			item.ItemNotes,
 		)
 		if err != nil {
@@ -108,11 +110,12 @@ func (r *purchaseOrderRepository) GetOrderByID(orderID int) (*model.PurchaseOrde
 		return nil, err
 	}
 
+	// poi.shipping_fee を SELECT に追加
 	queryItems := `
-		SELECT 
+		SELECT
 			poi.order_item_id, poi.order_id, poi.item_id,
 			COALESCE(i.maker, ''), COALESCE(i.item_name, ''), COALESCE(i.item_number, ''), COALESCE(i.unit, ''),
-			poi.quantity, poi.unit_price, poi.received_at, poi.shipped_at, COALESCE(poi.item_notes, '')
+			poi.quantity, poi.unit_price, poi.shipping_fee, poi.received_at, poi.shipped_at, COALESCE(poi.item_notes, '')
 		FROM purchase_order_items poi
 		LEFT JOIN items i ON poi.item_id = i.item_id
 		WHERE poi.order_id = ?`
@@ -130,7 +133,7 @@ func (r *purchaseOrderRepository) GetOrderByID(orderID int) (*model.PurchaseOrde
 		err := rows.Scan(
 			&item.OrderItemID, &item.OrderID, &item.ItemID,
 			&item.Maker, &item.ItemName, &item.ItemNumber, &item.Unit,
-			&item.Quantity, &item.UnitPrice, &receivedAt, &shippedAt, &item.ItemNotes,
+			&item.Quantity, &item.UnitPrice, &item.ShippingFee, &receivedAt, &shippedAt, &item.ItemNotes, // ★&item.ShippingFee を追加
 		)
 		if err != nil {
 			return nil, err

@@ -153,6 +153,7 @@ func InitSchema() error {
 		item_id TEXT NOT NULL,
 		quantity INTEGER NOT NULL DEFAULT 1,
 		unit_price REAL NOT NULL DEFAULT 0.00,
+		shipping_fee REAL NOT NULL DEFAULT 0.00, -- ★明細ごとの送料を追加
 		received_at TEXT,
 		shipped_at TEXT,
 		item_notes TEXT,

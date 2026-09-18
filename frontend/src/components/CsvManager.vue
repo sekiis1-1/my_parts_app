@@ -20,6 +20,8 @@
       <h4>品目・業務データ</h4>
       <div class="action-grid">
         <button @click="downloadCsv('items')" class="btn-primary">品目マスタ CSV出力</button>
+        <button @click="downloadCsv('supplier_items')" class="btn-primary">仕入先取扱設定 CSV出力</button>
+        <button @click="downloadCsv('item_prices')" class="btn-primary">仕入単価履歴 CSV出力</button>
         <button @click="downloadCsv('stocks')" class="btn-primary">在庫一覧 CSV出力</button>
         <button @click="downloadCsv('assets')" class="btn-primary">社内資産 CSV出力</button>
       </div>
@@ -50,6 +52,8 @@
               </optgroup>
               <optgroup label="3. 中核マスタ">
                 <option value="items">品目マスタ</option>
+                <option value="supplier_items">仕入先取扱設定マスタ</option>
+                <option value="item_prices">仕入単価改定履歴マスタ</option>
               </optgroup>
               <optgroup label="4. 業務データ">
                 <option value="stocks" disabled>在庫データ (次フェーズ実装予定)</option>

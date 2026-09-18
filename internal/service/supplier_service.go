@@ -18,6 +18,9 @@ type SupplierService interface {
 	GetSupplierItemsByItemID(itemID string) ([]model.SupplierItem, error)
 	AddItemPrice(ip *model.ItemPrice) error
 	GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error)
+
+	GetAllSupplierItems() ([]model.SupplierItem, error)
+	GetAllItemPrices() ([]model.ItemPrice, error)
 }
 
 type supplierService struct {
@@ -98,4 +101,12 @@ func (s *supplierService) GetPriceHistory(supplierID, itemID string) ([]model.It
 		return nil, fmt.Errorf("supplier_id と item_id の両方を指定してください")
 	}
 	return s.repo.GetPriceHistory(supplierID, itemID)
+}
+
+func (s *supplierService) GetAllSupplierItems() ([]model.SupplierItem, error) {
+	return s.repo.GetAllSupplierItems()
+}
+
+func (s *supplierService) GetAllItemPrices() ([]model.ItemPrice, error) {
+	return s.repo.GetAllItemPrices()
 }

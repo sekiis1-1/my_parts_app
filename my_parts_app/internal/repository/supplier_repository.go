@@ -17,6 +17,9 @@ type SupplierRepository interface {
 	GetSupplierItemsByItemID(itemID string) ([]model.SupplierItem, error)
 	AddItemPrice(ip *model.ItemPrice) error
 	GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error)
+
+	GetAllSupplierItems() ([]model.SupplierItem, error)
+	GetAllItemPrices() ([]model.ItemPrice, error)
 }
 
 type supplierRepository struct {
@@ -84,13 +87,13 @@ func (r *supplierRepository) UpsertSupplierItem(si *model.SupplierItem) error {
 func (r *supplierRepository) GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error) {
 	// item_prices から最新の単価を JOIN して取得
 	query := `
-	SELECT 
-		si.supplier_id, 
-		si.item_id, 
-		COALESCE(si.supplier_item_number, ''), 
-		si.lead_time_days, 
-		si.min_order_qty, 
-		si.packing_unit_qty, 
+	SELECT
+		si.supplier_id,
+		si.item_id,
+		COALESCE(si.supplier_item_number, ''),
+		si.lead_time_days,
+		si.min_order_qty,
+		si.packing_unit_qty,
 		si.is_primary,
 		COALESCE(ip.purchase_price, 0) AS latest_purchase_price
 	FROM supplier_items si
@@ -98,12 +101,12 @@ func (r *supplierRepository) GetSupplierItemsBySupplierID(supplierID string) ([]
 		SELECT supplier_id, item_id, purchase_price
 		FROM item_prices ip1
 		WHERE start_date = (
-			SELECT MAX(start_date) 
-			FROM item_prices ip2 
+			SELECT MAX(start_date)
+			FROM item_prices ip2
 			WHERE ip2.supplier_id = ip1.supplier_id AND ip2.item_id = ip1.item_id
 		)
 	) ip ON si.supplier_id = ip.supplier_id AND si.item_id = ip.item_id
-	WHERE si.supplier_id = ? 
+	WHERE si.supplier_id = ?
 	ORDER BY si.item_id`
 
 	rows, err := r.db.Query(query, supplierID)
@@ -135,13 +138,13 @@ func (r *supplierRepository) GetSupplierItemsBySupplierID(supplierID string) ([]
 func (r *supplierRepository) GetSupplierItemsByItemID(itemID string) ([]model.SupplierItem, error) {
 	// item_prices から最新の単価を JOIN して取得
 	query := `
-	SELECT 
-		si.supplier_id, 
-		si.item_id, 
-		COALESCE(si.supplier_item_number, ''), 
-		si.lead_time_days, 
-		si.min_order_qty, 
-		si.packing_unit_qty, 
+	SELECT
+		si.supplier_id,
+		si.item_id,
+		COALESCE(si.supplier_item_number, ''),
+		si.lead_time_days,
+		si.min_order_qty,
+		si.packing_unit_qty,
 		si.is_primary,
 		COALESCE(ip.purchase_price, 0) AS latest_purchase_price
 	FROM supplier_items si
@@ -149,12 +152,12 @@ func (r *supplierRepository) GetSupplierItemsByItemID(itemID string) ([]model.Su
 		SELECT supplier_id, item_id, purchase_price
 		FROM item_prices ip1
 		WHERE start_date = (
-			SELECT MAX(start_date) 
-			FROM item_prices ip2 
+			SELECT MAX(start_date)
+			FROM item_prices ip2
 			WHERE ip2.supplier_id = ip1.supplier_id AND ip2.item_id = ip1.item_id
 		)
 	) ip ON si.supplier_id = ip.supplier_id AND si.item_id = ip.item_id
-	WHERE si.item_id = ? 
+	WHERE si.item_id = ?
 	ORDER BY si.supplier_id`
 
 	rows, err := r.db.Query(query, itemID)
@@ -209,6 +212,91 @@ func (r *supplierRepository) GetPriceHistory(supplierID, itemID string) ([]model
 			return nil, err
 		}
 		list = append(list, ip)
+	}
+	return list, nil
+}
+
+func (r *supplierRepository) GetAllSupplierItems() ([]model.SupplierItem, error) {
+	query := `
+	SELECT
+		si.supplier_id,
+		si.item_id,
+		COALESCE(si.supplier_item_number, ''),
+		si.lead_time_days,
+		si.min_order_qty,
+		si.packing_unit_qty,
+		si.is_primary,
+		COALESCE(ip.purchase_price, 0) AS latest_purchase_price
+	FROM supplier_items si
+	LEFT JOIN (
+		SELECT supplier_id, item_id, purchase_price
+		FROM item_prices ip1
+		WHERE start_date = (
+			SELECT MAX(start_date)
+			FROM item_prices ip2
+			WHERE ip2.supplier_id = ip1.supplier_id AND ip2.item_id = ip1.item_id
+		)
+	) ip ON si.supplier_id = ip.supplier_id AND si.item_id = ip.item_id
+	ORDER BY si.supplier_id, si.item_id`
+
+	rows, err := r.db.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := make([]model.SupplierItem, 0)
+	for rows.Next() {
+		var item model.SupplierItem
+		if err := rows.Scan(
+			&item.SupplierID,
+			&item.ItemID,
+			&item.SupplierItemNumber,
+			&item.LeadTimeDays,
+			&item.MinOrderQty,
+			&item.PackingUnitQty,
+			&item.IsPrimary,
+			&item.LatestPurchasePrice,
+		); err != nil {
+			return nil, err
+		}
+		list = append(list, item)
+	}
+	return list, nil
+}
+
+func (r *supplierRepository) GetAllItemPrices() ([]model.ItemPrice, error) {
+	query := `
+	SELECT
+		price_id,
+		supplier_id,
+		item_id,
+		purchase_price,
+		start_date,
+		COALESCE(revision_reason, '')
+	FROM item_prices
+	ORDER BY item_id, supplier_id, start_date DESC`
+
+	rows, err := r.db.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := make([]model.ItemPrice, 0)
+	for rows.Next() {
+		var p model.ItemPrice
+		if err := rows.Scan(
+			&p.PriceID,
+			&p.SupplierID,
+			&p.ItemID,
+			&p.PurchasePrice,
+			&p.StartDate,
+			&p.RevisionReason,
+		); err != nil {
+			return nil, err
+		}
+		list = append(list, p)
 	}
 	return list, nil
 }

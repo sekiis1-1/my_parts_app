@@ -62,6 +62,8 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 	writer := csv.NewWriter(w)
 	defer writer.Flush()
 
+	var err error // ★ switch 文および後続のエラーチェック用
+
 	switch targetType {
 	// --- 独立マスタのエクスポート ---
 	case "categories":
@@ -148,7 +150,6 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 			writer.Write([]string{e.EmployeeID, e.EmployeeName})
 		}
 
-	// --- 既存の出力処理 ---
 	case "items":
 		items, err := h.itemService.GetAllItems()
 		if err != nil {
@@ -172,7 +173,7 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 
 		for _, item := range items {
 			updatedAtStr := ""
-			if !item.SellingPriceUpdatedAt.IsZero() {
+			if item.SellingPriceUpdatedAt != nil && !item.SellingPriceUpdatedAt.IsZero() {
 				updatedAtStr = item.SellingPriceUpdatedAt.Format("2006-01-02 15:04:05")
 			}
 
@@ -229,8 +230,20 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 
+	case "supplier_items":
+		err = h.exportSupplierItems(writer)
+
+	case "item_prices":
+		err = h.exportItemPrices(writer)
+
 	default:
 		http.Error(w, "無効なデータ種別です", http.StatusBadRequest)
+		return
+	}
+
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 }
 
@@ -292,6 +305,10 @@ func (h *CsvHandler) HandleImport(w http.ResponseWriter, r *http.Request) {
 		err = h.importEmployees(dataRows)
 	case "items":
 		err = h.importItems(dataRows)
+	case "supplier_items":
+		err = h.importSupplierItems(dataRows)
+	case "item_prices":
+		err = h.importItemPrices(dataRows)
 	default:
 		http.Error(w, "指定されたデータ種別のインポートは未対応です", http.StatusBadRequest)
 		return
@@ -304,6 +321,77 @@ func (h *CsvHandler) HandleImport(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("CSVインポート処理が正常に完了しました"))
+}
+
+// 1. 仕入先取扱設定 (supplier_items) エクスポート
+// ==========================================
+
+func (h *CsvHandler) exportSupplierItems(writer *csv.Writer) error {
+	items, err := h.supplierService.GetAllSupplierItems()
+	if err != nil {
+		return err
+	}
+
+	writer.Write([]string{
+		"仕入先ID",
+		"品目コード",
+		"仕入先品番",
+		"標準納入日数",
+		"最小発注数量",
+		"梱包単位数量",
+		"メイン仕入先フラグ",
+		"初期仕入単価",
+	})
+
+	for _, item := range items {
+		writer.Write([]string{
+			item.SupplierID,
+			item.ItemID,
+			item.SupplierItemNumber,
+			strconv.Itoa(item.LeadTimeDays),
+			strconv.Itoa(item.MinOrderQty),
+			strconv.Itoa(item.PackingUnitQty),
+			fmt.Sprintf("%t", item.IsPrimary),
+			fmt.Sprintf("%.2f", item.LatestPurchasePrice),
+		})
+	}
+	return nil
+}
+
+// 2. 仕入単価改定履歴 (item_prices) エクスポート
+// ==========================================
+
+func (h *CsvHandler) exportItemPrices(writer *csv.Writer) error {
+	prices, err := h.supplierService.GetAllItemPrices()
+	if err != nil {
+		return err
+	}
+
+	writer.Write([]string{
+		"単価履歴ID",
+		"仕入先ID",
+		"品目コード",
+		"仕入単価",
+		"適用開始日",
+		"改定理由",
+	})
+
+	for _, p := range prices {
+		startDateStr := ""
+		if !p.StartDate.IsZero() {
+			startDateStr = p.StartDate.Format("2006-01-02")
+		}
+
+		writer.Write([]string{
+			strconv.Itoa(p.PriceID),
+			p.SupplierID,
+			p.ItemID,
+			fmt.Sprintf("%.2f", p.PurchasePrice),
+			startDateStr,
+			p.RevisionReason,
+		})
+	}
+	return nil
 }
 
 // --- 独立マスタ別インポート処理 ---
@@ -453,10 +541,10 @@ func (h *CsvHandler) importItems(rows [][]string) error {
 		}
 
 		// 全角スペースを半角スペースに変換
-		itemName := strings.ReplaceAll(getCol(4), " ", " ")
+		itemName := strings.ReplaceAll(getCol(4), "　", " ")
 		itemNameTrimmed := strings.TrimSpace(itemName)
 
-		itemNumber := strings.ReplaceAll(getCol(5), " ", " ")
+		itemNumber := strings.ReplaceAll(getCol(5), "　", " ")
 		itemNumberTrimmed := strings.TrimSpace(itemNumber)
 
 		// 品名・型式の両方が空の場合はスキップ
@@ -554,6 +642,156 @@ func (h *CsvHandler) importItems(rows [][]string) error {
 
 		if err := h.itemService.UpsertItem(&item); err != nil {
 			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, item.ItemID, err)
+		}
+	}
+	return nil
+}
+
+func (h *CsvHandler) importSupplierItems(rows [][]string) error {
+	for i, row := range rows {
+		getCol := func(idx int) string {
+			if idx < len(row) {
+				return strings.TrimSpace(row[idx])
+			}
+			return ""
+		}
+
+		supplierID := getCol(0)
+		itemID := getCol(1)
+
+		if supplierID == "" && itemID == "" {
+			continue
+		}
+		if supplierID == "" || itemID == "" {
+			return fmt.Errorf("%d行目: 仕入先IDと品目コードは共に必須です", i+2)
+		}
+
+		supplierItemNumber := getCol(2)
+
+		// 数値項目のパースヘルパー (カンマ除去対応)
+		parseInt := func(colIdx int, colName string) (int, error) {
+			raw := strings.ReplaceAll(getCol(colIdx), ",", "")
+			if raw == "" {
+				return 0, nil
+			}
+			v, err := strconv.Atoi(raw)
+			if err != nil {
+				return 0, fmt.Errorf("%d行目: %sの数値変換エラー (%s)", i+2, colName, raw)
+			}
+			return v, nil
+		}
+
+		leadTimeDays, err := parseInt(3, "標準納入日数")
+		if err != nil {
+			return err
+		}
+
+		minOrderQty, err := parseInt(4, "最小発注数量")
+		if err != nil {
+			return err
+		}
+
+		packingUnitQty, err := parseInt(5, "梱包単位数量")
+		if err != nil {
+			return err
+		}
+
+		// ブール値の柔軟なパース
+		isPrimary := false
+		if raw := strings.ToLower(getCol(6)); raw != "" {
+			isPrimary = raw == "1" || raw == "true" || raw == "t" || raw == "yes" || raw == "真"
+		}
+
+		// 初期仕入単価のパース
+		latestPrice := 0.0
+		if rawPrice := getCol(7); rawPrice != "" {
+			parsed, err := parseCurrencyString(rawPrice)
+			if err != nil {
+				return fmt.Errorf("%d行目: 初期仕入単価のパースエラー: %w", i+2, err)
+			}
+			latestPrice = parsed
+		}
+
+		supplierItem := model.SupplierItem{
+			SupplierID:          supplierID,
+			ItemID:              itemID,
+			SupplierItemNumber:  supplierItemNumber,
+			LeadTimeDays:        leadTimeDays,
+			MinOrderQty:         minOrderQty,
+			PackingUnitQty:      packingUnitQty,
+			IsPrimary:           isPrimary,
+			LatestPurchasePrice: latestPrice,
+		}
+
+		if err := h.supplierService.UpsertSupplierItem(&supplierItem); err != nil {
+			return fmt.Errorf("%d行目 [%s - %s] DB登録エラー (仕入先ID/品目コードの存在を確認してください): %w", i+2, supplierID, itemID, err)
+		}
+	}
+	return nil
+}
+
+func (h *CsvHandler) importItemPrices(rows [][]string) error {
+	for i, row := range rows {
+		getCol := func(idx int) string {
+			if idx < len(row) {
+				return strings.TrimSpace(row[idx])
+			}
+			return ""
+		}
+
+		priceIDRaw := getCol(0)
+		supplierID := getCol(1)
+		itemID := getCol(2)
+
+		if supplierID == "" && itemID == "" {
+			continue
+		}
+		if supplierID == "" || itemID == "" {
+			return fmt.Errorf("%d行目: 仕入先IDと品目コードは共に必須です", i+2)
+		}
+
+		priceID := 0
+		if priceIDRaw != "" {
+			if v, err := strconv.Atoi(priceIDRaw); err == nil {
+				priceID = v
+			}
+		}
+
+		purchasePrice := 0.0
+		if rawPrice := getCol(3); rawPrice != "" {
+			parsedPrice, err := parseCurrencyString(rawPrice)
+			if err != nil {
+				return fmt.Errorf("%d行目: 仕入単価パースエラー: %w", i+2, err)
+			}
+			purchasePrice = parsedPrice
+		}
+
+		var startDate time.Time
+		if rawDate := getCol(4); rawDate != "" {
+			if t, err := time.Parse("2006-01-02", rawDate); err == nil {
+				startDate = t
+			} else if t, err := time.Parse("2006-01-02 15:04:05", rawDate); err == nil {
+				startDate = t
+			} else {
+				return fmt.Errorf("%d行目: 適用開始日のフォーマットが不正です (YYYY-MM-DD): %s", i+2, rawDate)
+			}
+		} else {
+			startDate = time.Now()
+		}
+
+		revisionReason := getCol(5)
+
+		itemPrice := model.ItemPrice{
+			PriceID:        priceID,
+			SupplierID:     supplierID,
+			ItemID:         itemID,
+			PurchasePrice:  purchasePrice,
+			StartDate:      startDate,
+			RevisionReason: revisionReason,
+		}
+
+		if err := h.supplierService.AddItemPrice(&itemPrice); err != nil {
+			return fmt.Errorf("%d行目 単価履歴登録エラー: %w", i+2, err)
 		}
 	}
 	return nil

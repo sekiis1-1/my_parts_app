@@ -9,6 +9,8 @@ import (
 	"my_parts_app/internal/backup"
 	"my_parts_app/internal/config"
 	"my_parts_app/internal/database"
+	"my_parts_app/internal/logger"
+
 	"my_parts_app/internal/handler"
 	"my_parts_app/internal/repository"
 	"my_parts_app/internal/router"
@@ -23,6 +25,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("設定ファイル読み込みエラー: %v", err)
 	}
+
+	// ログの初期化（DBやサーバー起動処理の前に設定）
+	if err := logger.InitLogger(cfg.LogPath); err != nil {
+		log.Fatalf("ログ初期化エラー: %v", err)
+	}
+
+	log.Println("[INFO] データベースログ記録を開始しました")
 
 	// 2. DB初期化
 	if err := database.InitDB(cfg.DBPath); err != nil {
@@ -99,15 +108,15 @@ func main() {
 	// 6. アスキーアート表示
 	myFigure1 := figure.NewFigure("Aiwa Elevator", "doom", true)
 	myFigure2 := figure.NewFigure("Parts System", "doom", true)
-	figure.Write(log.Writer(), myFigure1)
-	figure.Write(log.Writer(), myFigure2)
+	myFigure1.Print()
+	myFigure2.Print()
 
 	// 7. サーバー起動
 	addr := fmt.Sprintf(":%d", cfg.Port)
-	log.Printf("==================================================\n")
+	fmt.Printf("==================================================\n")
 	log.Printf("  社内パーツ管理システム 起動完了\n")
 	log.Printf("  URL: http://localhost:%d\n", cfg.Port)
-	log.Printf("==================================================\n")
+	fmt.Printf("==================================================\n")
 
 	if err := http.ListenAndServe(addr, appRouter); err != nil {
 		log.Fatalf("サーバー起動失敗: %v", err)

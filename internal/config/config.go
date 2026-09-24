@@ -8,6 +8,7 @@ import (
 type Config struct {
 	Port                int    `json:"port"`
 	DBPath              string `json:"db_path"`
+	LogPath             string `json:"log_path"`
 	BackupIntervalHours int    `json:"backup_interval_hours"` // バックアップ間隔（時間）
 	BackupRetentionDays int    `json:"backup_retention_days"` // 保持日数
 	BackupDir           string `json:"backup_dir"`            // 保存先ディレクトリ
@@ -19,6 +20,7 @@ func LoadConfig(path string) (*Config, error) {
 	cfg := &Config{
 		Port:                8080,
 		DBPath:              "database.sqlite",
+		LogPath:             "logs/database.log",
 		BackupIntervalHours: 24,          //
 		BackupRetentionDays: 30,          //
 		BackupDir:           "./backups", //

@@ -2,208 +2,206 @@ package database
 
 import (
 	"fmt"
+	"my_parts_app/internal/model"
+	"time"
+
+	"gorm.io/gorm/clause"
 )
 
-// アプリ起動時に必要なテーブル作成
+// InitSchema はテーブル生成と初期シードデータ投入を行います
 func InitSchema() error {
-	// ER図に基づく主要テーブルのDDL (CREATE TABLE)
-	schema := `
-	PRAGMA foreign_keys = ON;
-
-	CREATE TABLE IF NOT EXISTS categories (
-		category_id TEXT PRIMARY KEY,
-		category_name TEXT NOT NULL
-	);
-
-	CREATE TABLE IF NOT EXISTS sub_categories (
-		sub_category_id TEXT PRIMARY KEY,
-		category_id TEXT NOT NULL,
-		sub_category_name TEXT NOT NULL,
-		FOREIGN KEY (category_id) REFERENCES categories(category_id) ON DELETE CASCADE
-	);
-
-	CREATE TABLE IF NOT EXISTS small_categories (
-		small_category_id TEXT PRIMARY KEY,
-		sub_category_id TEXT NOT NULL,
-		small_category_name TEXT NOT NULL,
-		sort_num INTEGER DEFAULT 0,
-		notes TEXT,
-		FOREIGN KEY (sub_category_id) REFERENCES sub_categories(sub_category_id) ON DELETE CASCADE
-	);
-
-	CREATE TABLE IF NOT EXISTS items (
-		item_id TEXT PRIMARY KEY,
-		small_category_id TEXT NOT NULL,
-		item_type TEXT,
-		maker TEXT,
-		item_name TEXT NOT NULL,
-		item_number TEXT,
-		notes TEXT,
-		unit TEXT NOT NULL DEFAULT '個',
-		selling_price REAL DEFAULT 0,
-		selling_price_updated_at DATETIME,
-		reorder_point INTEGER DEFAULT 0,
-		is_asset_managed INTEGER DEFAULT 0,
-		FOREIGN KEY (small_category_id) REFERENCES small_categories(small_category_id)
-	);
-
-	CREATE TABLE IF NOT EXISTS suppliers (
-		supplier_id TEXT PRIMARY KEY,
-		supplier_name TEXT NOT NULL,
-		contact_person TEXT,
-		phone TEXT,
-		email TEXT,
-		notes TEXT
-	);
-
-	CREATE TABLE IF NOT EXISTS supplier_items (
-		supplier_id TEXT NOT NULL,
-		item_id TEXT NOT NULL,
-		supplier_item_number TEXT,
-		unit_price REAL DEFAULT 0,
-		lead_time INTEGER DEFAULT 0,
-		is_primary INTEGER DEFAULT 0,
-		PRIMARY KEY (supplier_id, item_id),
-		FOREIGN KEY (supplier_id) REFERENCES suppliers(supplier_id) ON DELETE CASCADE,
-		FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE
-	);
-
-	CREATE TABLE IF NOT EXISTS item_prices (
-		price_id INTEGER PRIMARY KEY AUTOINCREMENT,
-		supplier_id TEXT NOT NULL,
-		item_id TEXT NOT NULL,
-		unit_price REAL DEFAULT 0,
-		start_date DATETIME NOT NULL,
-		FOREIGN KEY (supplier_id) REFERENCES suppliers(supplier_id) ON DELETE CASCADE,
-		FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE
-	);
-
-	CREATE TABLE IF NOT EXISTS warehouses (
-		warehouse_id TEXT PRIMARY KEY,
-		warehouse_name TEXT NOT NULL
-	);
-
-	CREATE TABLE IF NOT EXISTS employees (
-		employee_id TEXT PRIMARY KEY,
-		employee_name TEXT NOT NULL
-	);
-
-	-- 拠点別現在庫・棚番テーブル
-	CREATE TABLE IF NOT EXISTS stocks (
-		item_id TEXT NOT NULL,
-		warehouse_id TEXT NOT NULL,
-		current_stock INTEGER NOT NULL DEFAULT 0,
-		rack_location TEXT DEFAULT '',
-		PRIMARY KEY (item_id, warehouse_id),
-		FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE,
-		FOREIGN KEY (warehouse_id) REFERENCES warehouses(warehouse_id) ON DELETE CASCADE
-	);
-
-	-- 入出庫・棚卸履歴テーブル
-	CREATE TABLE IF NOT EXISTS stock_transactions (
-		transaction_id INTEGER PRIMARY KEY AUTOINCREMENT,
-		item_id TEXT NOT NULL,
-		warehouse_id TEXT NOT NULL,
-		transaction_type TEXT NOT NULL, -- "入庫", "出庫", "棚卸調整"
-		quantity INTEGER NOT NULL,
-		actual_unit_price REAL DEFAULT 0,
-		transaction_date DATETIME DEFAULT CURRENT_TIMESTAMP,
-		employee_id TEXT,
-		FOREIGN KEY (item_id) REFERENCES items(item_id),
-		FOREIGN KEY (warehouse_id) REFERENCES warehouses(warehouse_id),
-		FOREIGN KEY (employee_id) REFERENCES employees(employee_id)
-	);
-
-	CREATE TABLE IF NOT EXISTS managed_assets (
-		asset_id TEXT PRIMARY KEY,
-		item_id TEXT NOT NULL,
-		serial_number TEXT UNIQUE NOT NULL,
-		status TEXT NOT NULL DEFAULT '保管中',
-		employee_id TEXT DEFAULT null,
-		FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE,
-		FOREIGN KEY (employee_id) REFERENCES employees(employee_id) ON DELETE SET NULL
-	);
-	`
-
-	if _, err := DB.Exec(schema); err != nil {
-		return fmt.Errorf("Phase 5 スキーマ作成失敗: %w", err)
+	// 外部キー制約の有効化
+	if err := DB.Exec("PRAGMA foreign_keys = ON;").Error; err != nil {
+		return fmt.Errorf("外部キー有効化エラー: %w", err)
 	}
 
-	// 外部キーの階層順に沿って初期データを投入
-	seedQuery := `
-	INSERT OR IGNORE INTO categories
-		(category_id, category_name)
-	VALUES
-		('CAT-01', '駆動・懸架系'),
-		('CAT-02', '制御・電装系');
-	INSERT OR IGNORE INTO sub_categories
-		(sub_category_id, category_id, sub_category_name)
-	VALUES
-		('SUB-0101', 'CAT-01', '巻上・駆動装置'),
-		('SUB-0201', 'CAT-02', '制御盤・電源');
-	INSERT OR IGNORE INTO small_categories
-		(small_category_id, sub_category_id, small_category_name, sort_num, notes)
-	VALUES
-		('MOT', 'SUB-0101', 'モータ・駆動部', 10, '巻上用モータ、エンコーダ、冷却ファン'),
-		('RLY', 'SUB-0201', 'リレー・開閉器', 120, '電磁開閉器、リレー、コンタクタ、サーマル');
-
-	INSERT OR IGNORE INTO items
-		(item_id, small_category_id, item_type, maker, item_name, item_number, notes, unit, selling_price, selling_price_updated_at, reorder_point, is_asset_managed)
-	VALUES
-		('ITM-MOT-0001', 'MOT', 'PARTS', '三栄製作所', '巻上機 SKシリーズ SK50-2', 'SK50-2', '0.4kw 50Hz 20-25m/min ソラセ車:有', '機', 178000, '2026-07-01', 0, 0),
-		('ITM-RLY-0001', 'RLY', 'PARTS', '富士電機', '新SCシリーズ 標準形補助継電器 SH-4', 'SH-4 ｺｲﾙAC100V 4A', '定格AC100V 4a接点', '個', 10740, '2026-05-13', 0, 0);
-
-	INSERT OR IGNORE INTO suppliers
-		(supplier_id, supplier_name, contact_person, phone, email, notes)
-	VALUES
-		('SUP-002', '株式会社ジャスター機器', '渡邉信', '06-6451-6811', 'watanabe＠juster.co.jp', 'メイン取引先'),
-		('SUP-003', '株式会社三栄製作所', '', '0296-73-4888', '', 'メイン取引先');
-
-	-- 取扱品目と単価履歴のシードデータ
-	INSERT OR IGNORE INTO supplier_items
-		(supplier_id, item_id, supplier_item_number, unit_price, lead_time, is_primary)
-	VALUES
-		('SUP-003', 'ITM-MOT-0001', 'SK50-2', 109400, 0, 1),
-		('SUP-002', 'ITM-RLY-0001', 'SH-4 ｺｲﾙAC100V 4A', 2260, 5, 1);
-
-	INSERT OR IGNORE INTO item_prices
-		(supplier_id, item_id, unit_price, start_date)
-	VALUES
-		('SUP-003', 'ITM-MOT-0001', 109400, '2026-07-01'),
-		('SUP-002', 'ITM-RLY-0001', 2260, '2026-05-13');
-
-
-	INSERT OR IGNORE INTO warehouses
-		(warehouse_id, warehouse_name)
-	VALUES
-		('WH-001', '本社・本館・1F');
-
-	INSERT OR IGNORE INTO employees
-		(employee_id, employee_name)
-	VALUES
-		('EMP-001', '寺井孝文');
-
-	-- 初期在庫と入庫履歴
-	INSERT OR IGNORE INTO stocks
-		(item_id, warehouse_id, current_stock, rack_location)
-	VALUES
-		('ITM-RLY-0001', 'WH-001', 10, 'A-01-02');
-
-		INSERT OR IGNORE INTO stock_transactions
-		(item_id, warehouse_id, transaction_type, quantity, actual_unit_price, transaction_date, employee_id)
-	VALUES
-		('ITM-RLY-0001', 'WH-001', '入庫', 10, 2260, '2026-09-01 09:00:00', 'EMP-001');
-	INSERT OR IGNORE INTO managed_assets
-		(asset_id, item_id, serial_number, status, employee_id)
-	VALUES
-		('AST-0001', 'ITM-RLY-0001', 'SN-2026-001', '保管中', NULL);
-	`
-
-	// エラーチェックを追加し、初期データ投入失敗を検知できるように変更
-	if _, err := DB.Exec(seedQuery); err != nil {
-		return fmt.Errorf("Phase 5 初期データ投入失敗: %w", err)
+	// GORM による全テーブルの自動生成・更新 (AutoMigrate)
+	err := DB.AutoMigrate(
+		&model.Category{},
+		&model.SubCategory{},
+		&model.SmallCategory{},
+		&model.Item{},
+		&model.Supplier{},
+		&model.SupplierItem{},
+		&model.ItemPrice{},
+		&model.Warehouse{},
+		&model.Employee{},
+		&model.Stock{},
+		&model.StockTransaction{},
+		&model.ManagedAsset{},
+		&model.PurchaseOrder{},
+		&model.PurchaseOrderItem{},
+	)
+	if err != nil {
+		return fmt.Errorf("AutoMigrate スキーマ作成失敗: %w", err)
 	}
 
-	fmt.Println("Phase 5: 在庫および入出庫履歴テーブルの作成が完了しました")
+	// シードデータの投入
+	if err := SeedInitialData(); err != nil {
+		return fmt.Errorf("初期データ投入失敗: %w", err)
+	}
+
+	fmt.Println("GORM AutoMigrate および初期データの投入が完了しました")
+	return nil
+}
+
+// SeedInitialData は重複を避けて安全に初期データを投入します
+func SeedInitialData() error {
+	// 日時文字列のパース用ヘルパー関数
+	parseDate := func(s string) time.Time {
+		t, _ := time.Parse("2006-01-02", s)
+		return t
+	}
+	parseDateTime := func(s string) time.Time {
+		t, _ := time.Parse("2006-01-02 15:04:05", s)
+		return t
+	}
+
+	// 1. 大分類 (categories)
+	categories := []model.Category{
+		{CategoryID: "CAT-01", CategoryName: "駆動・懸架系"},
+		{CategoryID: "CAT-02", CategoryName: "制御・電装系"},
+	}
+	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&categories).Error; err != nil {
+		return fmt.Errorf("categories seed failed: %w", err)
+	}
+
+	// 2. 中分類 (sub_categories)
+	subCategories := []model.SubCategory{
+		{SubCategoryID: "SUB-0101", CategoryID: "CAT-01", SubCategoryName: "巻上・駆動装置"},
+		{SubCategoryID: "SUB-0201", CategoryID: "CAT-02", SubCategoryName: "制御盤・電源"},
+	}
+	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&subCategories).Error; err != nil {
+		return fmt.Errorf("sub_categories seed failed: %w", err)
+	}
+
+	// 3. 小分類 (small_categories)
+	smallCategories := []model.SmallCategory{
+		{SmallCategoryID: "MOT", SubCategoryID: "SUB-0101", SmallCategoryName: "モータ・駆動部", SortNum: 10, Notes: "巻上用モータ、エンコーダ、冷却ファン"},
+		{SmallCategoryID: "RLY", SubCategoryID: "SUB-0201", SmallCategoryName: "リレー・開閉器", SortNum: 120, Notes: "電磁開閉器、リレー、コンタクタ、サーマル"},
+	}
+	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&smallCategories).Error; err != nil {
+		return fmt.Errorf("small_categories seed failed: %w", err)
+	}
+
+	// 4. 品目 (items)
+	t1 := parseDate("2026-07-01")
+	t2 := parseDate("2026-05-13")
+	items := []model.Item{
+		{
+			ItemID:                "ITM-MOT-0001",
+			SmallCategoryID:       "MOT",
+			ItemType:              "PARTS",
+			Maker:                 "三栄製作所",
+			ItemName:              "巻上機 SKシリーズ SK50-2",
+			ItemNumber:            "SK50-2",
+			Notes:                 "0.4kw 50Hz 20-25m/min ソラセ車:有",
+			Unit:                  "機",
+			SellingPrice:          178000,
+			SellingPriceUpdatedAt: &t1,
+			ReorderPoint:          0,
+			IsAssetManaged:        false,
+		},
+		{
+			ItemID:                "ITM-RLY-0001",
+			SmallCategoryID:       "RLY",
+			ItemType:              "PARTS",
+			Maker:                 "富士電機",
+			ItemName:              "新SCシリーズ 標準形補助継電器 SH-4",
+			ItemNumber:            "SH-4 ｺｲﾙAC100V 4A",
+			Notes:                 "定格AC100V 4a接点",
+			Unit:                  "個",
+			SellingPrice:          10740,
+			SellingPriceUpdatedAt: &t2,
+			ReorderPoint:          0,
+			IsAssetManaged:        false,
+		},
+	}
+	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&items).Error; err != nil {
+		return fmt.Errorf("items seed failed: %w", err)
+	}
+
+	// 5. 仕入先 (suppliers)
+	suppliers := []model.Supplier{
+		{SupplierID: "SUP-002", SupplierName: "株式会社ジャスター機器", ContactPerson: "渡邉信", Phone: "06-6451-6811", Email: "watanabe＠juster.co.jp", Notes: "メイン取引先"},
+		{SupplierID: "SUP-003", SupplierName: "株式会社三栄製作所", ContactPerson: "", Phone: "0296-73-4888", Email: "", Notes: "メイン取引先"},
+	}
+	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&suppliers).Error; err != nil {
+		return fmt.Errorf("suppliers seed failed: %w", err)
+	}
+
+	// 6. 取扱品目 (supplier_items)
+	supplierItems := []model.SupplierItem{
+		{SupplierID: "SUP-003", ItemID: "ITM-MOT-0001", SupplierItemNumber: "SK50-2", LeadTimeDays: 0, MinOrderQty: 1, PackingUnitQty: 1, IsPrimary: true},
+		{SupplierID: "SUP-002", ItemID: "ITM-RLY-0001", SupplierItemNumber: "SH-4 ｺｲﾙAC100V 4A", LeadTimeDays: 5, MinOrderQty: 1, PackingUnitQty: 1, IsPrimary: true},
+	}
+	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&supplierItems).Error; err != nil {
+		return fmt.Errorf("supplier_items seed failed: %w", err)
+	}
+
+	// 7. 単価履歴 (item_prices)
+	itemPrices := []model.ItemPrice{
+		{SupplierID: "SUP-003", ItemID: "ITM-MOT-0001", PurchasePrice: 109400, StartDate: parseDate("2026-07-01"), RevisionReason: "初期登録"},
+		{SupplierID: "SUP-002", ItemID: "ITM-RLY-0001", PurchasePrice: 2260, StartDate: parseDate("2026-05-13"), RevisionReason: "初期登録"},
+	}
+	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&itemPrices).Error; err != nil {
+		return fmt.Errorf("item_prices seed failed: %w", err)
+	}
+
+	// 8. 倉庫 (warehouses)
+	warehouses := []model.Warehouse{
+		{WarehouseID: "WH-001", WarehouseName: "本社・本館・1F"},
+	}
+	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&warehouses).Error; err != nil {
+		return fmt.Errorf("warehouses seed failed: %w", err)
+	}
+
+	// 9. 従業員 (employees)
+	employees := []model.Employee{
+		{EmployeeID: "EMP-001", EmployeeName: "寺井孝文"},
+	}
+	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&employees).Error; err != nil {
+		return fmt.Errorf("employees seed failed: %w", err)
+	}
+
+	// 10. 在庫 (stocks)
+	stocks := []model.Stock{
+		{ItemID: "ITM-RLY-0001", WarehouseID: "WH-001", CurrentStock: 10, RackLocation: "A-01-02"},
+	}
+	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&stocks).Error; err != nil {
+		return fmt.Errorf("stocks seed failed: %w", err)
+	}
+
+	// 11. 入出庫履歴 (stock_transactions)
+	stockTransactions := []model.StockTransaction{
+		{
+			ItemID:          "ITM-RLY-0001",
+			WarehouseID:     "WH-001",
+			TransactionType: "入庫",
+			Quantity:        10,
+			ActualUnitPrice: 2260,
+			TransactionDate: parseDateTime("2026-09-01 09:00:00"),
+			EmployeeID:      "EMP-001",
+		},
+	}
+	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&stockTransactions).Error; err != nil {
+		return fmt.Errorf("stock_transactions seed failed: %w", err)
+	}
+
+	// 12. 個体管理資産 (managed_assets)
+	managedAssets := []model.ManagedAsset{
+		{
+			AssetID:      "AST-0001",
+			ItemID:       "ITM-RLY-0001",
+			SerialNumber: "SN-2026-001",
+			Status:       "保管中",
+			EmployeeID:   "", // NULL相当
+		},
+	}
+	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&managedAssets).Error; err != nil {
+		return fmt.Errorf("managed_assets seed failed: %w", err)
+	}
+
+	fmt.Println("初期シードデータの登録が完了しました")
 	return nil
 }

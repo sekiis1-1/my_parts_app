@@ -1,149 +1,144 @@
 package repository
 
 import (
-	"database/sql"
 	"my_parts_app/internal/model"
 	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-// SupplierRepository は仕入先マスタのデータ操作を抽象化するインターフェースです
 type SupplierRepository interface {
 	UpsertSupplier(supplier *model.Supplier) error
 	GetAllSuppliers() ([]model.Supplier, error)
 
-	// Phase 4 追加メソッド
 	UpsertSupplierItem(si *model.SupplierItem) error
 	GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error)
 	GetSupplierItemsByItemID(itemID string) ([]model.SupplierItem, error)
 	AddItemPrice(ip *model.ItemPrice) error
 	GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error)
+
+	GetAllSupplierItems() ([]model.SupplierItem, error)
+	GetAllItemPrices() ([]model.ItemPrice, error)
 }
 
 type supplierRepository struct {
-	db *sql.DB
+	db *gorm.DB
 }
 
-// NewSupplierRepository は新しい SupplierRepository を作成します
-func NewSupplierRepository(db *sql.DB) SupplierRepository {
+func NewSupplierRepository(db *gorm.DB) SupplierRepository {
 	return &supplierRepository{db: db}
 }
 
-// UpsertSupplier は仕入先マスタのレコードを挿入または更新します
 func (r *supplierRepository) UpsertSupplier(s *model.Supplier) error {
-	query := `
-	INSERT INTO suppliers (supplier_id, supplier_name, contact_person, phone, email, notes)
-	VALUES (?, ?, ?, ?, ?, ?)
-	ON CONFLICT(supplier_id) DO UPDATE SET
-		supplier_name = excluded.supplier_name,
-		contact_person = excluded.contact_person,
-		phone = excluded.phone,
-		email = excluded.email,
-		notes = excluded.notes;
-	`
-	_, err := r.db.Exec(query, s.SupplierID, s.SupplierName, s.ContactPerson, s.Phone, s.Email, s.Notes)
-	return err
+	return r.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "supplier_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"supplier_name", "contact_person", "phone", "email", "notes"}),
+	}).Create(s).Error
 }
 
-// GetAllSuppliers は仕入先マスタの全レコードを取得します
 func (r *supplierRepository) GetAllSuppliers() ([]model.Supplier, error) {
-	query := `SELECT supplier_id, supplier_name, COALESCE(contact_person, ''), COALESCE(phone, ''), COALESCE(email, ''), COALESCE(notes, '') FROM suppliers ORDER BY supplier_id`
-	rows, err := r.db.Query(query)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	list := make([]model.Supplier, 0)
-	for rows.Next() {
-		var s model.Supplier
-		if err := rows.Scan(&s.SupplierID, &s.SupplierName, &s.ContactPerson, &s.Phone, &s.Email, &s.Notes); err != nil {
-			return nil, err
-		}
-		list = append(list, s)
-	}
-	return list, nil
+	var list []model.Supplier
+	err := r.db.Order("supplier_id ASC").Find(&list).Error
+	return list, err
 }
-
-// --- Phase 4: SupplierItem 関連 ---
 
 func (r *supplierRepository) UpsertSupplierItem(si *model.SupplierItem) error {
-	query := `
-	INSERT INTO supplier_items (supplier_id, item_id, supplier_item_number, unit_price, lead_time, is_primary)
-	VALUES (?, ?, ?, ?, ?, ?)
-	ON CONFLICT(supplier_id, item_id) DO UPDATE SET
-		supplier_item_number = excluded.supplier_item_number,
-		unit_price = excluded.unit_price,
-		lead_time = excluded.lead_time,
-		is_primary = excluded.is_primary;
-	`
-	_, err := r.db.Exec(query, si.SupplierID, si.ItemID, si.SupplierItemNumber, si.UnitPrice, si.LeadTime, si.IsPrimary)
-	return err
+	return r.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "supplier_id"}, {Name: "item_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"supplier_item_number", "lead_time_days", "min_order_qty", "packing_unit_qty", "is_primary"}),
+	}).Create(si).Error
 }
 
-func (r *supplierRepository) GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error) {
-	query := `SELECT supplier_id, item_id, COALESCE(supplier_item_number, ''), unit_price, lead_time, is_primary FROM supplier_items WHERE supplier_id = ? ORDER BY item_id`
-	rows, err := r.db.Query(query, supplierID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+const subqueryLatestPrice = `(
+	SELECT supplier_id, item_id, purchase_price
+	FROM item_prices ip1
+	WHERE start_date = (
+		SELECT MAX(start_date)
+		FROM item_prices ip2
+		WHERE ip2.supplier_id = ip1.supplier_id AND ip2.item_id = ip1.item_id
+	)
+) ip`
 
-	list := make([]model.SupplierItem, 0)
-	for rows.Next() {
-		var si model.SupplierItem
-		if err := rows.Scan(&si.SupplierID, &si.ItemID, &si.SupplierItemNumber, &si.UnitPrice, &si.LeadTime, &si.IsPrimary); err != nil {
-			return nil, err
-		}
-		list = append(list, si)
-	}
-	return list, nil
+func (r *supplierRepository) GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error) {
+	var list []model.SupplierItem
+	err := r.db.Table("supplier_items si").
+		Select(`
+			si.supplier_id,
+			si.item_id,
+			si.supplier_item_number,
+			si.lead_time_days,
+			si.min_order_qty,
+			si.packing_unit_qty,
+			si.is_primary,
+			COALESCE(ip.purchase_price, 0) AS latest_purchase_price
+		`).
+		Joins("LEFT JOIN "+subqueryLatestPrice+" ON si.supplier_id = ip.supplier_id AND si.item_id = ip.item_id").
+		Where("si.supplier_id = ?", supplierID).
+		Order("si.item_id ASC").
+		Scan(&list).Error
+
+	return list, err
 }
 
 func (r *supplierRepository) GetSupplierItemsByItemID(itemID string) ([]model.SupplierItem, error) {
-	query := `SELECT supplier_id, item_id, COALESCE(supplier_item_number, ''), unit_price, lead_time, is_primary FROM supplier_items WHERE item_id = ? ORDER BY supplier_id`
-	rows, err := r.db.Query(query, itemID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	var list []model.SupplierItem
+	err := r.db.Table("supplier_items si").
+		Select(`
+			si.supplier_id,
+			si.item_id,
+			si.supplier_item_number,
+			si.lead_time_days,
+			si.min_order_qty,
+			si.packing_unit_qty,
+			si.is_primary,
+			COALESCE(ip.purchase_price, 0) AS latest_purchase_price
+		`).
+		Joins("LEFT JOIN "+subqueryLatestPrice+" ON si.supplier_id = ip.supplier_id AND si.item_id = ip.item_id").
+		Where("si.item_id = ?", itemID).
+		Order("si.supplier_id ASC").
+		Scan(&list).Error
 
-	list := make([]model.SupplierItem, 0)
-	for rows.Next() {
-		var si model.SupplierItem
-		if err := rows.Scan(&si.SupplierID, &si.ItemID, &si.SupplierItemNumber, &si.UnitPrice, &si.LeadTime, &si.IsPrimary); err != nil {
-			return nil, err
-		}
-		list = append(list, si)
-	}
-	return list, nil
+	return list, err
 }
 
-// --- Phase 4: ItemPrice (単価履歴) 関連 ---
-
 func (r *supplierRepository) AddItemPrice(ip *model.ItemPrice) error {
-	query := `INSERT INTO item_prices (supplier_id, item_id, unit_price, start_date) VALUES (?, ?, ?, ?)`
 	if ip.StartDate.IsZero() {
 		ip.StartDate = time.Now()
 	}
-	_, err := r.db.Exec(query, ip.SupplierID, ip.ItemID, ip.UnitPrice, ip.StartDate)
-	return err
+	return r.db.Create(ip).Error
 }
 
 func (r *supplierRepository) GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error) {
-	query := `SELECT price_id, supplier_id, item_id, unit_price, start_date FROM item_prices WHERE supplier_id = ? AND item_id = ? ORDER BY start_date DESC`
-	rows, err := r.db.Query(query, supplierID, itemID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	var list []model.ItemPrice
+	err := r.db.Where("supplier_id = ? AND item_id = ?", supplierID, itemID).
+		Order("start_date DESC").
+		Find(&list).Error
+	return list, err
+}
 
-	list := make([]model.ItemPrice, 0)
-	for rows.Next() {
-		var ip model.ItemPrice
-		if err := rows.Scan(&ip.PriceID, &ip.SupplierID, &ip.ItemID, &ip.UnitPrice, &ip.StartDate); err != nil {
-			return nil, err
-		}
-		list = append(list, ip)
-	}
-	return list, nil
+func (r *supplierRepository) GetAllSupplierItems() ([]model.SupplierItem, error) {
+	var list []model.SupplierItem
+	err := r.db.Table("supplier_items si").
+		Select(`
+			si.supplier_id,
+			si.item_id,
+			si.supplier_item_number,
+			si.lead_time_days,
+			si.min_order_qty,
+			si.packing_unit_qty,
+			si.is_primary,
+			COALESCE(ip.purchase_price, 0) AS latest_purchase_price
+		`).
+		Joins("LEFT JOIN " + subqueryLatestPrice + " ON si.supplier_id = ip.supplier_id AND si.item_id = ip.item_id").
+		Order("si.supplier_id ASC, si.item_id ASC").
+		Scan(&list).Error
+
+	return list, err
+}
+
+func (r *supplierRepository) GetAllItemPrices() ([]model.ItemPrice, error) {
+	var list []model.ItemPrice
+	err := r.db.Order("item_id ASC, supplier_id ASC, start_date DESC").Find(&list).Error
+	return list, err
 }

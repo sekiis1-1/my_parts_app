@@ -16,7 +16,11 @@ type SupplierService interface {
 	UpsertSupplierItem(si *model.SupplierItem) error
 	GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error)
 	GetSupplierItemsByItemID(itemID string) ([]model.SupplierItem, error)
+	AddItemPrice(ip *model.ItemPrice) error
 	GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error)
+
+	GetAllSupplierItems() ([]model.SupplierItem, error)
+	GetAllItemPrices() ([]model.ItemPrice, error)
 }
 
 type supplierService struct {
@@ -41,7 +45,7 @@ func (s *supplierService) GetAllSuppliers() ([]model.Supplier, error) {
 	return s.repo.GetAllSuppliers()
 }
 
-// 取扱品目の更新および単価履歴の同期記録
+// 取扱品目の更新および初回単価の同期記録
 func (s *supplierService) UpsertSupplierItem(si *model.SupplierItem) error {
 	if si.SupplierID == "" || si.ItemID == "" {
 		return fmt.Errorf("仕入先IDおよび品目IDは必須です")
@@ -52,14 +56,30 @@ func (s *supplierService) UpsertSupplierItem(si *model.SupplierItem) error {
 		return err
 	}
 
-	// 2. 単価履歴への追記記録 (改定日時のログを保持)
-	priceRecord := &model.ItemPrice{
-		SupplierID: si.SupplierID,
-		ItemID:     si.ItemID,
-		UnitPrice:  si.UnitPrice,
-		StartDate:  time.Now(),
+	// 2. もしリクエスト時に初期仕入単価(latest_purchase_price)が含まれている場合、単価履歴にも新規追加
+	if si.LatestPurchasePrice > 0 {
+		priceRecord := &model.ItemPrice{
+			SupplierID:     si.SupplierID,
+			ItemID:         si.ItemID,
+			PurchasePrice:  si.LatestPurchasePrice,
+			StartDate:      time.Now(),
+			RevisionReason: "取扱品目追加時設定",
+		}
+		return s.repo.AddItemPrice(priceRecord)
 	}
-	return s.repo.AddItemPrice(priceRecord)
+
+	return nil
+}
+
+// 改定単価の追加登録
+func (s *supplierService) AddItemPrice(ip *model.ItemPrice) error {
+	if ip.SupplierID == "" || ip.ItemID == "" {
+		return fmt.Errorf("仕入先IDおよび品目IDは必須です")
+	}
+	if ip.PurchasePrice < 0 {
+		return fmt.Errorf("仕入単価は0以上を指定してください")
+	}
+	return s.repo.AddItemPrice(ip)
 }
 
 func (s *supplierService) GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error) {
@@ -81,4 +101,12 @@ func (s *supplierService) GetPriceHistory(supplierID, itemID string) ([]model.It
 		return nil, fmt.Errorf("supplier_id と item_id の両方を指定してください")
 	}
 	return s.repo.GetPriceHistory(supplierID, itemID)
+}
+
+func (s *supplierService) GetAllSupplierItems() ([]model.SupplierItem, error) {
+	return s.repo.GetAllSupplierItems()
+}
+
+func (s *supplierService) GetAllItemPrices() ([]model.ItemPrice, error) {
+	return s.repo.GetAllItemPrices()
 }

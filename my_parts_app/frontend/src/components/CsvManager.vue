@@ -6,8 +6,22 @@
     <div class="card">
       <h3>データエクスポート（ダウンロード）</h3>
       <p class="description">指定したマスタ・データのCSVファイルをダウンロードします。</p>
+
+      <h4>分類・基本マスタ</h4>
+      <div class="action-grid mb-15">
+        <button @click="downloadCsv('categories')" class="btn-primary">大分類カテゴリ CSV出力</button>
+        <button @click="downloadCsv('sub_categories')" class="btn-primary">中分類カテゴリ CSV出力</button>
+        <button @click="downloadCsv('small_categories')" class="btn-primary">小分類カテゴリ CSV出力</button>
+        <button @click="downloadCsv('suppliers')" class="btn-primary">仕入先マスタ CSV出力</button>
+        <button @click="downloadCsv('warehouses')" class="btn-primary">倉庫マスタ CSV出力</button>
+        <button @click="downloadCsv('employees')" class="btn-primary">従業員マスタ CSV出力</button>
+      </div>
+
+      <h4>品目・業務データ</h4>
       <div class="action-grid">
         <button @click="downloadCsv('items')" class="btn-primary">品目マスタ CSV出力</button>
+        <button @click="downloadCsv('supplier_items')" class="btn-primary">仕入先取扱設定 CSV出力</button>
+        <button @click="downloadCsv('item_prices')" class="btn-primary">仕入単価履歴 CSV出力</button>
         <button @click="downloadCsv('stocks')" class="btn-primary">在庫一覧 CSV出力</button>
         <button @click="downloadCsv('assets')" class="btn-primary">社内資産 CSV出力</button>
       </div>
@@ -15,17 +29,36 @@
 
     <!-- CSVインポート -->
     <div class="card">
-      <h3>データインポート（一括登録）</h3>
-      <p class="description">CSVファイルをアップロードしてデータを一括登録・更新します。</p>
+      <h3>データインポート（一括登録・更新）</h3>
+      <p class="description">
+        CSVファイルをアップロードしてデータを一括登録します。<br />
+        <span class="notice">※ 外部キー制約保護のため「①独立・分類マスタ ➔ ②品目マスタ ➔ ③在庫・資産データ」の順序で登録してください。</span>
+      </p>
       <form @submit.prevent="uploadCsv" class="form-container">
         <div class="form-row">
           <label>
             対象データ種別:
             <select v-model="targetType" required>
               <option value="">選択してください</option>
-              <option value="items">品目マスタ</option>
-              <option value="stocks">在庫データ</option>
-              <option value="assets">社内資産データ</option>
+              <optgroup label="1. 分類階層マスタ">
+                <option value="categories">大分類カテゴリマスタ</option>
+                <option value="sub_categories">中分類カテゴリマスタ</option>
+                <option value="small_categories">小分類カテゴリマスタ</option>
+              </optgroup>
+              <optgroup label="2. 独立基本マスタ">
+                <option value="suppliers">仕入先マスタ</option>
+                <option value="warehouses">倉庫マスタ</option>
+                <option value="employees">従業員マスタ</option>
+              </optgroup>
+              <optgroup label="3. 中核マスタ">
+                <option value="items">品目マスタ</option>
+                <option value="supplier_items">仕入先取扱設定マスタ</option>
+                <option value="item_prices">仕入単価改定履歴マスタ</option>
+              </optgroup>
+              <optgroup label="4. 業務データ">
+                <option value="stocks" disabled>在庫データ (次フェーズ実装予定)</option>
+                <option value="assets" disabled>社内資産データ (次フェーズ実装予定)</option>
+              </optgroup>
             </select>
           </label>
           <label>
@@ -92,9 +125,12 @@ const uploadCsv = async () => {
 <style scoped>
 .csv-manager { display: flex; flex-direction: column; gap: 20px; }
 .description { font-size: 0.9rem; color: #4b5563; margin-bottom: 12px; }
+.notice { color: #d97706; font-size: 0.85rem; font-weight: 500; }
 .action-grid { display: flex; gap: 12px; flex-wrap: wrap; }
+.mb-15 { margin-bottom: 15px; }
 .form-container { display: flex; flex-direction: column; gap: 12px; }
 .form-row { display: flex; gap: 15px; flex-wrap: wrap; }
 .form-row label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; flex: 1; min-width: 200px; }
 .form-row input, .form-row select { padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; }
+h4 { font-size: 0.95rem; color: #374151; margin-bottom: 8px; }
 </style>

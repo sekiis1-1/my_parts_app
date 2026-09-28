@@ -1,15 +1,20 @@
 <template>
   <div id="app" class="app-container">
-    <!-- ヘッダーおよびナビゲーションタブ -->
     <header class="app-header">
       <div class="header-inner">
-        <h1>パーツ・社内資産統合管理システム</h1>
+        <h1>社内パーツ・在庫管理</h1>
         <nav class="nav-tabs">
           <button
             :class="{ active: currentTab === 'item' }"
             @click="currentTab = 'item'"
           >
             品目管理
+          </button>
+          <button
+            :class="{ active: currentTab === 'purchase' }"
+            @click="currentTab = 'purchase'"
+          >
+            発注管理
           </button>
           <button
             :class="{ active: currentTab === 'stock' }"
@@ -33,9 +38,9 @@
       </div>
     </header>
 
-    <!-- メインコンテンツ領域 -->
     <main class="app-content">
       <ItemManager v-if="currentTab === 'item'" />
+      <PurchaseManager v-if="currentTab === 'purchase'" />
       <StockManager v-if="currentTab === 'stock'" />
       <AssetManager v-if="currentTab === 'asset'" />
       <CsvManager v-if="currentTab === 'csv'" />
@@ -46,11 +51,11 @@
 <script setup>
 import { ref } from 'vue';
 import ItemManager from './components/ItemManager.vue';
+import PurchaseManager from './components/PurchaseManager.vue';
 import StockManager from './components/StockManager.vue';
 import AssetManager from './components/AssetManager.vue';
 import CsvManager from './components/CsvManager.vue';
 
-// デフォルトの表示タブ（品目管理）
 const currentTab = ref('item');
 </script>
 

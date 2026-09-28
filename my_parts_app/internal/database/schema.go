@@ -127,6 +127,41 @@ func InitSchema() error {
 		FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE,
 		FOREIGN KEY (employee_id) REFERENCES employees(employee_id) ON DELETE SET NULL
 	);
+
+	-- 発注ヘッダーテーブル (purchase_orders)
+	CREATE TABLE IF NOT EXISTS purchase_orders (
+		order_id INTEGER PRIMARY KEY AUTOINCREMENT,
+		order_date TEXT NOT NULL,
+		supplier_id TEXT NOT NULL,
+		employee_id TEXT NOT NULL,
+		site_name TEXT,
+		assigned_employee_id TEXT,
+		shipping_fee REAL NOT NULL DEFAULT 0.00,
+		status TEXT NOT NULL DEFAULT 'ORDERED',
+		notes TEXT,
+		created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
+		updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
+		FOREIGN KEY (supplier_id) REFERENCES suppliers(supplier_id),
+		FOREIGN KEY (employee_id) REFERENCES employees(employee_id),
+		FOREIGN KEY (assigned_employee_id) REFERENCES employees(employee_id)
+	);
+
+	-- 発注明細テーブル (purchase_order_items)
+	CREATE TABLE IF NOT EXISTS purchase_order_items (
+		order_item_id INTEGER PRIMARY KEY AUTOINCREMENT,
+		order_id INTEGER NOT NULL,
+		item_id TEXT NOT NULL,
+		quantity INTEGER NOT NULL DEFAULT 1,
+		unit_price REAL NOT NULL DEFAULT 0.00,
+		shipping_fee REAL NOT NULL DEFAULT 0.00, -- ★明細ごとの送料を追加
+		received_at TEXT,
+		shipped_at TEXT,
+		item_notes TEXT,
+		created_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
+		updated_at TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
+		FOREIGN KEY (order_id) REFERENCES purchase_orders(order_id) ON DELETE CASCADE,
+		FOREIGN KEY (item_id) REFERENCES items(item_id)
+	);
 	`
 
 	if _, err := DB.Exec(schema); err != nil {

@@ -1,7 +1,6 @@
 package backup
 
 import (
-	"database/sql"
 	"fmt"
 	"log"
 	"os"
@@ -9,14 +8,16 @@ import (
 	"time"
 
 	"my_parts_app/internal/config"
+
+	"gorm.io/gorm"
 )
 
 type BackupManager struct {
-	db  *sql.DB
+	db  *gorm.DB
 	cfg *config.Config
 }
 
-func NewBackupManager(db *sql.DB, cfg *config.Config) *BackupManager {
+func NewBackupManager(db *gorm.DB, cfg *config.Config) *BackupManager {
 	return &BackupManager{db: db, cfg: cfg}
 }
 
@@ -50,7 +51,9 @@ func (m *BackupManager) ExecuteBackup() {
 
 	// SQLite VACUUM INTO によるオンラインバックアップ
 	query := fmt.Sprintf("VACUUM INTO '%s'", backupPath)
-	if _, err := m.db.Exec(query); err != nil {
+
+	// ★ GORM での Exec 実行判定 (.Error を使用)
+	if err := m.db.Exec(query).Error; err != nil {
 		log.Printf("[Backup Error] VACUUM INTO 実行失敗: %v\n", err)
 		return
 	}

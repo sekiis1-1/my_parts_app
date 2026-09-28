@@ -37,7 +37,7 @@ func main() {
 	if err := database.InitDB(cfg.DBPath); err != nil {
 		log.Fatalf("DB初期化エラー: %v", err)
 	}
-	defer database.DB.Close()
+	defer database.CloseDB()
 
 	if err := database.InitSchema(); err != nil {
 		log.Fatalf("スキーマ初期化エラー: %v", err)

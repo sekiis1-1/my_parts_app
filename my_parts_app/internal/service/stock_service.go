@@ -36,9 +36,9 @@ func (s *stockService) ExecuteTransaction(tr *model.StockTransaction) error {
 	}
 
 	// トランザクション処理 (原子性の確保)
-	tx, err := s.repo.GetDB().Begin()
-	if err != nil {
-		return fmt.Errorf("DBトランザクション開始失敗: %w", err)
+	tx := s.repo.GetDB().Begin()
+	if tx.Error != nil {
+		return fmt.Errorf("DBトランザクション開始失敗: %w", tx.Error)
 	}
 	defer tx.Rollback()
 
@@ -46,7 +46,7 @@ func (s *stockService) ExecuteTransaction(tr *model.StockTransaction) error {
 		return err
 	}
 
-	return tx.Commit()
+	return tx.Commit().Error
 }
 
 func (s *stockService) GetTransactions(warehouseID, itemID string) ([]model.StockTransaction, error) {

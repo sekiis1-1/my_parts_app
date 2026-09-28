@@ -49,9 +49,9 @@ func (s *purchaseOrderService) CreateOrder(order *model.PurchaseOrder) error {
 		order.ShippingFee = totalFee
 	}
 
-	tx, err := s.poRepo.GetDB().Begin()
-	if err != nil {
-		return fmt.Errorf("トランザクション開始エラー: %w", err)
+	tx := s.poRepo.GetDB().Begin()
+	if tx.Error != nil {
+		return fmt.Errorf("トランザクション開始エラー: %w", tx.Error)
 	}
 	defer tx.Rollback()
 
@@ -59,7 +59,7 @@ func (s *purchaseOrderService) CreateOrder(order *model.PurchaseOrder) error {
 		return err
 	}
 
-	return tx.Commit()
+	return tx.Commit().Error
 }
 
 // CreateBulkOrders 一括発注登録（仕入先ごとに自動分割して作成）
@@ -80,9 +80,9 @@ func (s *purchaseOrderService) CreateBulkOrders(input *model.BulkCreatePurchaseO
 		groupedItems[item.SupplierID] = append(groupedItems[item.SupplierID], item)
 	}
 
-	tx, err := s.poRepo.GetDB().Begin()
-	if err != nil {
-		return nil, fmt.Errorf("トランザクション開始エラー: %w", err)
+	tx := s.poRepo.GetDB().Begin()
+	if tx.Error != nil {
+		return nil, fmt.Errorf("トランザクション開始エラー: %w", tx.Error)
 	}
 	defer tx.Rollback()
 
@@ -173,9 +173,9 @@ func (s *purchaseOrderService) ReceiveOrderItem(orderID, orderItemID int, wareho
 	now := time.Now()
 
 	// 2. トランザクション制御
-	tx, err := s.poRepo.GetDB().Begin()
-	if err != nil {
-		return fmt.Errorf("トランザクション開始エラー: %w", err)
+	tx := s.poRepo.GetDB().Begin()
+	if tx.Error != nil {
+		return fmt.Errorf("トランザクション開始エラー: %w", tx.Error)
 	}
 	defer tx.Rollback()
 
@@ -219,5 +219,5 @@ func (s *purchaseOrderService) ReceiveOrderItem(orderID, orderItemID int, wareho
 		return fmt.Errorf("発注ステータス更新エラー: %w", err)
 	}
 
-	return tx.Commit()
+	return tx.Commit().Error
 }

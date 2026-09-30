@@ -60,48 +60,48 @@ func main() {
 	supplierService := service.NewSupplierService(supplierRepo)
 	supplierHandler := handler.NewSupplierHandler(supplierService)
 
-	warehouseRepo := repository.NewWarehouseRepository(database.DB)
-	warehouseService := service.NewWarehouseService(warehouseRepo)
-	warehouseHandler := handler.NewWarehouseHandler(warehouseService)
+	// warehouseRepo := repository.NewWarehouseRepository(database.DB)
+	// warehouseService := service.NewWarehouseService(warehouseRepo)
+	// warehouseHandler := handler.NewWarehouseHandler(warehouseService)
 
 	employeeRepo := repository.NewEmployeeRepository(database.DB)
 	employeeService := service.NewEmployeeService(employeeRepo)
 	employeeHandler := handler.NewEmployeeHandler(employeeService)
 
-	stockRepo := repository.NewStockRepository(database.DB)
-	stockService := service.NewStockService(stockRepo)
-	stockHandler := handler.NewStockHandler(stockService)
+	// stockRepo := repository.NewStockRepository(database.DB)
+	// stockService := service.NewStockService(stockRepo)
+	// stockHandler := handler.NewStockHandler(stockService)
 
-	assetRepo := repository.NewAssetRepository(database.DB)
-	assetService := service.NewAssetService(assetRepo)
-	assetHandler := handler.NewAssetHandler(assetService)
+	// assetRepo := repository.NewAssetRepository(database.DB)
+	// assetService := service.NewAssetService(assetRepo)
+	// assetHandler := handler.NewAssetHandler(assetService)
 
 	// 発注管理の依存注入 (追加)
-	poRepo := repository.NewPurchaseOrderRepository(database.DB)
-	poService := service.NewPurchaseOrderService(poRepo, stockRepo)
-	poHandler := handler.NewPurchaseOrderHandler(poService)
+	// poRepo := repository.NewPurchaseOrderRepository(database.DB)
+	// poService := service.NewPurchaseOrderService(poRepo, stockRepo)
+	// poHandler := handler.NewPurchaseOrderHandler(poService)
 
 	csvHandler := handler.NewCsvHandler(
 		categoryService,
 		supplierService,
-		warehouseService,
+		// warehouseService,
 		employeeService,
 		itemService,
-		stockService,
-		assetService,
+		// stockService,
+		// assetService,
 	)
 
 	// 5. ルーター構築
 	handlers := router.Handlers{
-		Category:      categoryHandler,
-		Item:          itemHandler,
-		Supplier:      supplierHandler,
-		Warehouse:     warehouseHandler,
-		Employee:      employeeHandler,
-		Stock:         stockHandler,
-		Asset:         assetHandler,
-		Csv:           csvHandler,
-		PurchaseOrder: poHandler,
+		Category: categoryHandler,
+		Item:     itemHandler,
+		Supplier: supplierHandler,
+		// Warehouse: warehouseHandler,
+		Employee: employeeHandler,
+		// Stock:     stockHandler,
+		// Asset:         assetHandler,
+		Csv: csvHandler,
+		// PurchaseOrder: poHandler,
 	}
 	appRouter := router.NewRouter(handlers, my_parts_app.FrontendFS)
 

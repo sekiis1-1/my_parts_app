@@ -24,11 +24,11 @@ func InitSchema() error {
 		&model.Supplier{},
 		&model.SupplierItem{},
 		&model.ItemPrice{},
-		&model.Warehouse{},
+		// &model.Warehouse{},
 		&model.Employee{},
-		&model.Stock{},
-		&model.StockTransaction{},
-		&model.ManagedAsset{},
+		// &model.Stock{},
+		// &model.StockTransaction{},
+		// &model.ManagedAsset{},
 		&model.PurchaseOrder{},
 		&model.PurchaseOrderItem{},
 	)
@@ -52,10 +52,10 @@ func SeedInitialData() error {
 		t, _ := time.Parse("2006-01-02", s)
 		return t
 	}
-	parseDateTime := func(s string) time.Time {
-		t, _ := time.Parse("2006-01-02 15:04:05", s)
-		return t
-	}
+	// parseDateTime := func(s string) time.Time {
+	// 	t, _ := time.Parse("2006-01-02 15:04:05", s)
+	// 	return t
+	// }
 
 	// 1. 大分類 (categories)
 	categories := []model.Category{
@@ -149,12 +149,12 @@ func SeedInitialData() error {
 	}
 
 	// 8. 倉庫 (warehouses)
-	warehouses := []model.Warehouse{
-		{WarehouseID: "WH-001", WarehouseName: "本社・本館・1F"},
-	}
-	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&warehouses).Error; err != nil {
-		return fmt.Errorf("warehouses seed failed: %w", err)
-	}
+	// warehouses := []model.Warehouse{
+	// 	{WarehouseID: "WH-001", WarehouseName: "本社・本館・1F"},
+	// }
+	// if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&warehouses).Error; err != nil {
+	// 	return fmt.Errorf("warehouses seed failed: %w", err)
+	// }
 
 	// 9. 従業員 (employees)
 	employees := []model.Employee{
@@ -165,42 +165,42 @@ func SeedInitialData() error {
 	}
 
 	// 10. 在庫 (stocks)
-	stocks := []model.Stock{
-		{ItemID: "ITM-RLY-0001", WarehouseID: "WH-001", CurrentStock: 10, RackLocation: "A-01-02"},
-	}
-	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&stocks).Error; err != nil {
-		return fmt.Errorf("stocks seed failed: %w", err)
-	}
+	// stocks := []model.Stock{
+	// 	{ItemID: "ITM-RLY-0001", WarehouseID: "WH-001", CurrentStock: 10, RackLocation: "A-01-02"},
+	// }
+	// if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&stocks).Error; err != nil {
+	// 	return fmt.Errorf("stocks seed failed: %w", err)
+	// }
 
-	// 11. 入出庫履歴 (stock_transactions)
-	stockTransactions := []model.StockTransaction{
-		{
-			ItemID:          "ITM-RLY-0001",
-			WarehouseID:     "WH-001",
-			TransactionType: "入庫",
-			Quantity:        10,
-			ActualUnitPrice: 2260,
-			TransactionDate: parseDateTime("2026-09-01 09:00:00"),
-			EmployeeID:      "EMP-001",
-		},
-	}
-	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&stockTransactions).Error; err != nil {
-		return fmt.Errorf("stock_transactions seed failed: %w", err)
-	}
+	// // 11. 入出庫履歴 (stock_transactions)
+	// stockTransactions := []model.StockTransaction{
+	// 	{
+	// 		ItemID:          "ITM-RLY-0001",
+	// 		WarehouseID:     "WH-001",
+	// 		TransactionType: "入庫",
+	// 		Quantity:        10,
+	// 		ActualUnitPrice: 2260,
+	// 		TransactionDate: parseDateTime("2026-09-01 09:00:00"),
+	// 		EmployeeID:      "EMP-001",
+	// 	},
+	// }
+	// if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&stockTransactions).Error; err != nil {
+	// 	return fmt.Errorf("stock_transactions seed failed: %w", err)
+	// }
 
 	// 12. 個体管理資産 (managed_assets)
-	managedAssets := []model.ManagedAsset{
-		{
-			AssetID:      "AST-0001",
-			ItemID:       "ITM-RLY-0001",
-			SerialNumber: "SN-2026-001",
-			Status:       "保管中",
-			EmployeeID:   "", // NULL相当
-		},
-	}
-	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&managedAssets).Error; err != nil {
-		return fmt.Errorf("managed_assets seed failed: %w", err)
-	}
+	// managedAssets := []model.ManagedAsset{
+	// 	{
+	// 		AssetID:      "AST-0001",
+	// 		ItemID:       "ITM-RLY-0001",
+	// 		SerialNumber: "SN-2026-001",
+	// 		Status:       "保管中",
+	// 		EmployeeID:   "", // NULL相当
+	// 	},
+	// }
+	// if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&managedAssets).Error; err != nil {
+	// 	return fmt.Errorf("managed_assets seed failed: %w", err)
+	// }
 
 	fmt.Println("初期シードデータの登録が完了しました")
 	return nil

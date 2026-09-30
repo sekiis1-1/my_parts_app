@@ -14,32 +14,32 @@ import (
 )
 
 type CsvHandler struct {
-	categoryService  service.CategoryService
-	supplierService  service.SupplierService
-	warehouseService service.WarehouseService
-	employeeService  service.EmployeeService
-	itemService      service.ItemService
-	stockService     service.StockService
-	assetService     service.AssetService
+	categoryService service.CategoryService
+	supplierService service.SupplierService
+	// warehouseService service.WarehouseService
+	employeeService service.EmployeeService
+	itemService     service.ItemService
+	// stockService     service.StockService
+	// assetService     service.AssetService
 }
 
 func NewCsvHandler(
 	categoryService service.CategoryService,
 	supplierService service.SupplierService,
-	warehouseService service.WarehouseService,
+	// warehouseService service.WarehouseService,
 	employeeService service.EmployeeService,
 	itemService service.ItemService,
-	stockService service.StockService,
-	assetService service.AssetService,
+	// stockService service.StockService,
+	// assetService service.AssetService,
 ) *CsvHandler {
 	return &CsvHandler{
-		categoryService:  categoryService,
-		supplierService:  supplierService,
-		warehouseService: warehouseService,
-		employeeService:  employeeService,
-		itemService:      itemService,
-		stockService:     stockService,
-		assetService:     assetService,
+		categoryService: categoryService,
+		supplierService: supplierService,
+		// warehouseService: warehouseService,
+		employeeService: employeeService,
+		itemService:     itemService,
+		// stockService:     stockService,
+		// assetService:     assetService,
 	}
 }
 
@@ -125,19 +125,19 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 
-	case "warehouses":
-		warehouses, err := h.warehouseService.GetAllWarehouses()
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		writer.Write([]string{"倉庫ID", "倉庫名"})
-		for _, wHouse := range warehouses {
-			writer.Write([]string{
-				wHouse.WarehouseID,
-				wHouse.WarehouseName,
-			})
-		}
+	// case "warehouses":
+	// 	warehouses, err := h.warehouseService.GetAllWarehouses()
+	// 	if err != nil {
+	// 		http.Error(w, err.Error(), http.StatusInternalServerError)
+	// 		return
+	// 	}
+	// 	writer.Write([]string{"倉庫ID", "倉庫名"})
+	// 	for _, wHouse := range warehouses {
+	// 		writer.Write([]string{
+	// 			wHouse.WarehouseID,
+	// 			wHouse.WarehouseName,
+	// 		})
+	// 	}
 
 	case "employees":
 		employees, err := h.employeeService.GetAllEmployees()
@@ -193,42 +193,42 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 
-	case "stocks":
-		stocks, err := h.stockService.GetStocks("", "")
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		writer.Write([]string{"倉庫ID", "倉庫名", "品目コード", "品名", "現在庫数", "棚番"})
-		for _, s := range stocks {
-			writer.Write([]string{
-				s.WarehouseID,
-				s.WarehouseName,
-				s.ItemID,
-				s.ItemName,
-				fmt.Sprintf("%d", s.CurrentStock),
-				s.RackLocation,
-			})
-		}
+	// case "stocks":
+	// 	stocks, err := h.stockService.GetStocks("", "")
+	// 	if err != nil {
+	// 		http.Error(w, err.Error(), http.StatusInternalServerError)
+	// 		return
+	// 	}
+	// 	writer.Write([]string{"倉庫ID", "倉庫名", "品目コード", "品名", "現在庫数", "棚番"})
+	// 	for _, s := range stocks {
+	// 		writer.Write([]string{
+	// 			s.WarehouseID,
+	// 			s.WarehouseName,
+	// 			s.ItemID,
+	// 			s.ItemName,
+	// 			fmt.Sprintf("%d", s.CurrentStock),
+	// 			s.RackLocation,
+	// 		})
+	// 	}
 
-	case "assets":
-		assets, err := h.assetService.GetAssets("")
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		writer.Write([]string{"資産ID", "品目コード", "品名", "シリアル番号", "ステータス", "使用者ID", "使用者名"})
-		for _, a := range assets {
-			writer.Write([]string{
-				a.AssetID,
-				a.ItemID,
-				a.ItemName,
-				a.SerialNumber,
-				a.Status,
-				a.EmployeeID,
-				a.EmployeeName,
-			})
-		}
+	// case "assets":
+	// 	assets, err := h.assetService.GetAssets("")
+	// 	if err != nil {
+	// 		http.Error(w, err.Error(), http.StatusInternalServerError)
+	// 		return
+	// 	}
+	// 	writer.Write([]string{"資産ID", "品目コード", "品名", "シリアル番号", "ステータス", "使用者ID", "使用者名"})
+	// 	for _, a := range assets {
+	// 		writer.Write([]string{
+	// 			a.AssetID,
+	// 			a.ItemID,
+	// 			a.ItemName,
+	// 			a.SerialNumber,
+	// 			a.Status,
+	// 			a.EmployeeID,
+	// 			a.EmployeeName,
+	// 		})
+	// 	}
 
 	case "supplier_items":
 		err = h.exportSupplierItems(writer)
@@ -299,8 +299,8 @@ func (h *CsvHandler) HandleImport(w http.ResponseWriter, r *http.Request) {
 		err = h.importSmallCategories(dataRows)
 	case "suppliers":
 		err = h.importSuppliers(dataRows)
-	case "warehouses":
-		err = h.importWarehouses(dataRows)
+	// case "warehouses":
+	// 	err = h.importWarehouses(dataRows)
 	case "employees":
 		err = h.importEmployees(dataRows)
 	case "items":
@@ -495,22 +495,22 @@ func (h *CsvHandler) importSuppliers(rows [][]string) error {
 	return nil
 }
 
-func (h *CsvHandler) importWarehouses(rows [][]string) error {
-	for i, row := range rows {
-		if len(row) < 1 {
-			return fmt.Errorf("%d行目: 列数が不足しています", i+2)
-		}
-		wh := model.Warehouse{
-			WarehouseID:   row[0],
-			WarehouseName: row[1],
-		}
+// func (h *CsvHandler) importWarehouses(rows [][]string) error {
+// 	for i, row := range rows {
+// 		if len(row) < 1 {
+// 			return fmt.Errorf("%d行目: 列数が不足しています", i+2)
+// 		}
+// 		wh := model.Warehouse{
+// 			WarehouseID:   row[0],
+// 			WarehouseName: row[1],
+// 		}
 
-		if err := h.warehouseService.UpsertWarehouse(&wh); err != nil {
-			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, wh.WarehouseID, err)
-		}
-	}
-	return nil
-}
+// 		if err := h.warehouseService.UpsertWarehouse(&wh); err != nil {
+// 			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, wh.WarehouseID, err)
+// 		}
+// 	}
+// 	return nil
+// }
 
 func (h *CsvHandler) importEmployees(rows [][]string) error {
 	for i, row := range rows {

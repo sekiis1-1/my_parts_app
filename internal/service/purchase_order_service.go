@@ -16,14 +16,20 @@ type PurchaseOrderService interface {
 }
 
 type purchaseOrderService struct {
-	poRepo    repository.PurchaseOrderRepository
-	stockRepo repository.StockRepository
+	poRepo repository.PurchaseOrderRepository
+	// stockRepo repository.StockRepository
 }
 
-func NewPurchaseOrderService(poRepo repository.PurchaseOrderRepository, stockRepo repository.StockRepository) PurchaseOrderService {
+// func NewPurchaseOrderService(poRepo repository.PurchaseOrderRepository, stockRepo repository.StockRepository) PurchaseOrderService {
+// 	return &purchaseOrderService{
+// 		poRepo: poRepo,
+// 		// stockRepo: stockRepo,
+// 	}
+// }
+
+func NewPurchaseOrderService(poRepo repository.PurchaseOrderRepository) PurchaseOrderService {
 	return &purchaseOrderService{
-		poRepo:    poRepo,
-		stockRepo: stockRepo,
+		poRepo: poRepo,
 	}
 }
 
@@ -51,7 +57,7 @@ func (s *purchaseOrderService) CreateOrder(order *model.PurchaseOrder) error {
 
 	tx := s.poRepo.GetDB().Begin()
 	if tx.Error != nil {
-		return fmt.Errorf("トランザクション開始エラー: %w", tx.Error)
+		return fmt.Errorf("トランザクション開始エラー: %w (ID: %d)", tx.Error, order.OrderID)
 	}
 	defer tx.Rollback()
 
@@ -123,7 +129,7 @@ func (s *purchaseOrderService) CreateBulkOrders(input *model.BulkCreatePurchaseO
 		createdOrders = append(createdOrders, po)
 	}
 
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit().Error; err != nil {
 		return nil, fmt.Errorf("コミットエラー: %w", err)
 	}
 
@@ -144,7 +150,7 @@ func (s *purchaseOrderService) GetAllOrders() ([]model.PurchaseOrder, error) {
 // ReceiveOrderItem 入荷登録処理（明細入荷処理 ＋ StockTransaction 自動入庫 ＋ 発注ステータス更新）
 func (s *purchaseOrderService) ReceiveOrderItem(orderID, orderItemID int, warehouseID, employeeID string) error {
 	if warehouseID == "" {
-		return fmt.Errorf("入荷先倉庫IDを指定してください")
+		return fmt.Errorf("入荷先倉庫IDを指定してください (ID: %d)", orderID)
 	}
 
 	// 1. 対象発注レコードの確認
@@ -185,18 +191,18 @@ func (s *purchaseOrderService) ReceiveOrderItem(orderID, orderItemID int, wareho
 	}
 
 	// (B) 在庫マスター＆履歴の更新（StockRepository の既存ロジックを呼出）
-	stockTx := &model.StockTransaction{
-		ItemID:          targetItem.ItemID,
-		WarehouseID:     warehouseID,
-		TransactionType: "入庫",
-		Quantity:        targetItem.Quantity,
-		ActualUnitPrice: targetItem.UnitPrice,
-		EmployeeID:      employeeID,
-	}
+	// stockTx := &model.StockTransaction{
+	// ItemID:          targetItem.ItemID,
+	// 	WarehouseID:     warehouseID,
+	// 	TransactionType: "入庫",
+	// 	Quantity:        targetItem.Quantity,
+	// 	ActualUnitPrice: targetItem.UnitPrice,
+	// 	EmployeeID:      employeeID,
+	// }
 
-	if err := s.stockRepo.ProcessTransaction(tx, stockTx); err != nil {
-		return fmt.Errorf("自動入庫処理エラー: %w", err)
-	}
+	// if err := s.stockRepo.ProcessTransaction(tx, stockTx); err != nil {
+	// 	return fmt.Errorf("自動入庫処理エラー: %w", err)
+	// }
 
 	// (C) 全明細の入荷状態を判定して、発注ヘッダーのステータスを更新
 	allReceived := true

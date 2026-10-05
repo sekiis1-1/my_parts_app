@@ -31,6 +31,7 @@ func InitSchema() error {
 		// &model.ManagedAsset{},
 		&model.PurchaseOrder{},
 		&model.PurchaseOrderItem{},
+		&model.Maker{},
 	)
 	if err != nil {
 		return fmt.Errorf("AutoMigrate スキーマ作成失敗: %w", err)

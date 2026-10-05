@@ -31,9 +31,6 @@ func main() {
 		log.Fatalf("ログ初期化エラー: %v", err)
 	}
 
-	log.Println("[INFO] データベースログ記録を開始しました")
-
-	// 2. DB初期化
 	if err := database.InitDB(cfg.DBPath); err != nil {
 		log.Fatalf("DB初期化エラー: %v", err)
 	}
@@ -68,6 +65,10 @@ func main() {
 	employeeService := service.NewEmployeeService(employeeRepo)
 	employeeHandler := handler.NewEmployeeHandler(employeeService)
 
+	makerRepo := repository.NewMakerRepository(database.DB)
+	makerService := service.NewMakerService(makerRepo)
+	makerHandler := handler.NewMakerHandler(makerService)
+
 	// stockRepo := repository.NewStockRepository(database.DB)
 	// stockService := service.NewStockService(stockRepo)
 	// stockHandler := handler.NewStockHandler(stockService)
@@ -89,6 +90,7 @@ func main() {
 		itemService,
 		// stockService,
 		// assetService,
+		makerService,
 	)
 
 	// 5. ルーター構築
@@ -98,6 +100,7 @@ func main() {
 		Supplier: supplierHandler,
 		// Warehouse: warehouseHandler,
 		Employee: employeeHandler,
+		Maker:    makerHandler,
 		// Stock:     stockHandler,
 		// Asset:         assetHandler,
 		Csv: csvHandler,

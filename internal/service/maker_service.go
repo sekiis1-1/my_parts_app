@@ -1,0 +1,90 @@
+package service
+
+import (
+	"fmt"
+	"my_parts_app/internal/model"
+	"my_parts_app/internal/repository"
+	"my_parts_app/internal/utils"
+	"strings"
+)
+
+type MakerService interface {
+	UpsertMaker(maker *model.Maker) error
+	GetAllMakers() ([]model.Maker, error)
+	GenerateNextMakerID() (string, error)
+	ValidateAndGetMakerName(rawName string) (string, error)
+}
+
+type makerService struct {
+	repo repository.MakerRepository
+}
+
+func NewMakerService(repo repository.MakerRepository) MakerService {
+	return &makerService{repo: repo}
+}
+
+func (s *makerService) UpsertMaker(maker *model.Maker) error {
+	if maker.MakerName == "" {
+		return fmt.Errorf("メーカー名は必須です")
+	}
+	if maker.MakerID == "" {
+		nextID, err := s.GenerateNextMakerID()
+		if err != nil {
+			return err
+		}
+		maker.MakerID = nextID
+	}
+	return s.repo.UpsertMaker(maker)
+}
+
+func (s *makerService) GetAllMakers() ([]model.Maker, error) {
+	return s.repo.GetAllMakers()
+}
+
+func (s *makerService) GenerateNextMakerID() (string, error) {
+	makers, err := s.repo.GetAllMakers()
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("MAK-%03d", len(makers)+1), nil
+}
+
+func (s *makerService) ValidateAndGetMakerName(rawName string) (string, error) {
+	// 1. 全角スペース変換・前後空白の除去
+	cleaned := strings.TrimSpace(strings.ReplaceAll(rawName, " ", " "))
+	if cleaned == "" {
+		return "", nil
+	}
+
+	// 2. 名称一致を検証
+	targetNormalized := utils.NormalizeName(cleaned)
+
+	makers, err := s.repo.GetAllMakers()
+	if err != nil {
+		return "", err
+	}
+
+	// 3. 一致するメーカーが存在する場合は、マスタ上の正式な maker_name を返却 (法人名の正規化は必要)
+	for _, m := range makers {
+		if utils.NormalizeName(m.MakerName) == targetNormalized {
+			return m.MakerName, nil
+		}
+	}
+
+	// 4. 一致しない場合：新規メーカーとして自動追加登録し、その名称を返却
+	nextID, err := s.GenerateNextMakerID()
+	if err != nil {
+		return "", fmt.Errorf("メーカー採番エラー: %w", err)
+	}
+
+	newMaker := model.Maker{
+		MakerID:   nextID,
+		MakerName: cleaned,
+	}
+
+	if err := s.repo.UpsertMaker(&newMaker); err != nil {
+		return "", fmt.Errorf("新規メーカー自動登録エラー: %w", err)
+	}
+
+	return newMaker.MakerName, nil
+}

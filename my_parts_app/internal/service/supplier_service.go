@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/repository"
+	"my_parts_app/internal/utils"
+	"strings"
 	"time"
 )
 
@@ -21,6 +23,8 @@ type SupplierService interface {
 
 	GetAllSupplierItems() ([]model.SupplierItem, error)
 	GetAllItemPrices() ([]model.ItemPrice, error)
+
+	ValidateAndGetSupplierID(supplierName string) (string, error)
 }
 
 type supplierService struct {
@@ -109,4 +113,37 @@ func (s *supplierService) GetAllSupplierItems() ([]model.SupplierItem, error) {
 
 func (s *supplierService) GetAllItemPrices() ([]model.ItemPrice, error) {
 	return s.repo.GetAllItemPrices()
+}
+
+func (s *supplierService) ValidateAndGetSupplierID(supplierName string) (string, error) {
+	// 1. 全仕入先から名称一致を検証
+	cleaned := strings.TrimSpace(strings.ReplaceAll(supplierName, " ", " "))
+	if cleaned == "" {
+		return "SUP-001", nil
+	}
+
+	targetNormalized := utils.NormalizeName(cleaned)
+
+	suppliers, err := s.repo.GetAllSuppliers()
+	if err != nil {
+		return "", err
+	}
+
+	for _, sup := range suppliers {
+		if utils.NormalizeName(sup.SupplierName) == targetNormalized {
+			return sup.SupplierID, nil
+		}
+	}
+
+	nextID := fmt.Sprintf("SUP-%03d", len(suppliers)+1)
+
+	newSup := model.Supplier{
+		SupplierID:   nextID,
+		SupplierName: cleaned,
+	}
+
+	if err := s.repo.UpsertSupplier(&newSup); err != nil {
+		return "", fmt.Errorf("新規仕入先自動登録エラー: %w", err)
+	}
+	return nextID, nil
 }

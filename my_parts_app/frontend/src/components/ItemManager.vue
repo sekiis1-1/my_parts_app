@@ -54,9 +54,25 @@
             品目タイプ:
             <input type="text" v-model="newItem.item_type" placeholder="例: パーツ / 消耗品" />
           </label>
+
+          <!-- ★ メーカー選択 ＆ 新規登録対応 -->
           <label>
             メーカー:
-            <input type="text" v-model="newItem.maker" placeholder="例: ACME" />
+            <select v-model="newItem.maker" required>
+              <option value="">選択してください</option>
+              <option v-for="m in makers" :key="m.maker_id" :value="m.maker_name">
+                {{ m.maker_name }}
+              </option>
+              <option value="__NEW__" class="option-new">+ 新規メーカーを登録する</option>
+            </select>
+            <input
+              v-if="newItem.maker === '__NEW__'"
+              type="text"
+              v-model="customMakerName"
+              placeholder="新規メーカー名を入力"
+              class="mt-1"
+              required
+            />
           </label>
         </div>
 
@@ -82,7 +98,7 @@
         <div class="form-row checkbox-row">
           <label class="inline-label">
             <input type="checkbox" v-model="newItem.is_asset_managed" />
-            個体管理（社内資産・シリアル管理）対象にする[cite: 4]
+            個体管理（社内資産・シリアル管理）対象にする
           </label>
         </div>
 
@@ -135,15 +151,18 @@
 
 <script setup>
 import { ref, onMounted } from 'vue';
+import { fetchMakers, createMaker } from '../api.js';
 
 const items = ref([]);
 const categories = ref([]);
 const subCategories = ref([]);
 const smallCategories = ref([]);
+const makers = ref([]);
 
 const selectedCategory = ref('');
 const selectedSubCategory = ref('');
 const nextItemID = ref('');
+const customMakerName = ref('');
 
 const newItem = ref({
   small_category_id: '',
@@ -157,6 +176,14 @@ const newItem = ref({
   reorder_point: 0,
   is_asset_managed: false
 });
+
+const loadMakers = async () => {
+  try {
+    makers.value = await fetchMakers();
+  } catch (err) {
+    console.error('メーカー取得失敗:', err);
+  }
+};
 
 const fetchItems = async () => {
   const res = await fetch('/api/items');
@@ -201,6 +228,22 @@ const fetchNextID = async () => {
 };
 
 const registerItem = async () => {
+  // ★ 新規メーカー（__NEW__）が入力された場合、先にメーカーAPIで登録
+  if (newItem.value.maker === '__NEW__') {
+    if (!customMakerName.value.trim()) {
+      alert('新規メーカー名を入力してください');
+      return;
+    }
+    try {
+      const created = await createMaker({ maker_name: customMakerName.value.trim() });
+      newItem.value.maker = created.maker_name;
+      await loadMakers();
+    } catch (err) {
+      alert('メーカー登録に失敗しました: ' + err.message);
+      return;
+    }
+  }
+
   const res = await fetch('/api/items', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
@@ -221,6 +264,7 @@ const registerItem = async () => {
       reorder_point: 0,
       is_asset_managed: false
     };
+    customMakerName.value = '';
     fetchNextID();
     fetchItems();
   } else {
@@ -232,6 +276,7 @@ const registerItem = async () => {
 onMounted(() => {
   fetchItems();
   fetchCategories();
+  loadMakers();
 });
 </script>
 
@@ -250,4 +295,6 @@ onMounted(() => {
 .full-width { width: 100%; }
 .badge-info { background: #dbeafe; color: #1e40af; padding: 2px 6px; border-radius: 4px; font-size: 0.8rem; }
 .text-muted { color: #9ca3af; font-size: 0.85rem; }
+.option-new { font-weight: bold; color: #2563eb; }
+.mt-1 { margin-top: 4px; }
 </style>

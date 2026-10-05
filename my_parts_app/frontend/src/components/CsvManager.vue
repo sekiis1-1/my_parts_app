@@ -13,7 +13,10 @@
         <button @click="downloadCsv('sub_categories')" class="btn-primary">中分類カテゴリ CSV出力</button>
         <button @click="downloadCsv('small_categories')" class="btn-primary">小分類カテゴリ CSV出力</button>
         <button @click="downloadCsv('suppliers')" class="btn-primary">仕入先マスタ CSV出力</button>
-        <button @click="downloadCsv('warehouses')" class="btn-primary">倉庫マスタ CSV出力</button>
+
+        <!-- ★追加: メーカーマスタ出力 -->
+        <!-- <button @click="downloadCsv('warehouses')" class="btn-primary">倉庫マスタ CSV出力</button> -->
+        <button @click="downloadCsv('makers')" class="btn-primary">メーカーマスタ CSV出力</button>
         <button @click="downloadCsv('employees')" class="btn-primary">従業員マスタ CSV出力</button>
       </div>
 
@@ -22,8 +25,8 @@
         <button @click="downloadCsv('items')" class="btn-primary">品目マスタ CSV出力</button>
         <button @click="downloadCsv('supplier_items')" class="btn-primary">仕入先取扱設定 CSV出力</button>
         <button @click="downloadCsv('item_prices')" class="btn-primary">仕入単価履歴 CSV出力</button>
-        <button @click="downloadCsv('stocks')" class="btn-primary">在庫一覧 CSV出力</button>
-        <button @click="downloadCsv('assets')" class="btn-primary">社内資産 CSV出力</button>
+        <!-- <button @click="downloadCsv('stocks')" class="btn-primary">在庫一覧 CSV出力</button> -->
+        <!-- <button @click="downloadCsv('assets')" class="btn-primary">社内資産 CSV出力</button> -->
       </div>
     </div>
 
@@ -32,7 +35,7 @@
       <h3>データインポート（一括登録・更新）</h3>
       <p class="description">
         CSVファイルをアップロードしてデータを一括登録します。<br />
-        <span class="notice">※ 外部キー制約保護のため「①独立・分類マスタ ➔ ②品目マスタ ➔ ③在庫・資産データ」の順序で登録してください。</span>
+        <span class="notice">※ 外部キー制約保護のため「①独立・分類マスタ ➔ ②品目マスタ ➔ ③単価・業務データ」の順序で登録してください。</span>
       </p>
       <form @submit.prevent="uploadCsv" class="form-container">
         <div class="form-row">
@@ -47,18 +50,22 @@
               </optgroup>
               <optgroup label="2. 独立基本マスタ">
                 <option value="suppliers">仕入先マスタ</option>
-                <option value="warehouses">倉庫マスタ</option>
+                <!-- <option value="warehouses">倉庫マスタ</option> -->
+
+                <!-- ★追加: メーカーマスタ取込 -->
+                <option value="makers">メーカーマスタ</option>
+
                 <option value="employees">従業員マスタ</option>
               </optgroup>
-              <optgroup label="3. 中核マスタ">
+              <optgroup label="3. 中核マスタ・価格">
                 <option value="items">品目マスタ</option>
                 <option value="supplier_items">仕入先取扱設定マスタ</option>
                 <option value="item_prices">仕入単価改定履歴マスタ</option>
               </optgroup>
-              <optgroup label="4. 業務データ">
+              <!-- <optgroup label="4. 業務データ">
                 <option value="stocks" disabled>在庫データ (次フェーズ実装予定)</option>
                 <option value="assets" disabled>社内資産データ (次フェーズ実装予定)</option>
-              </optgroup>
+              </optgroup> -->
             </select>
           </label>
           <label>

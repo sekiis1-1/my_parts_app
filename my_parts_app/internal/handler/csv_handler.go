@@ -265,9 +265,18 @@ func (h *CsvHandler) HandleImport(w http.ResponseWriter, r *http.Request) {
 	content := bytes.TrimPrefix(buf.Bytes(), []byte{0xEF, 0xBB, 0xBF})
 
 	reader := csv.NewReader(bytes.NewReader(content))
+
+	reader.LazyQuotes = true    // クォート囲みの揺れを許容
+	reader.FieldsPerRecord = -1 // 行ごとの列数不一致を許容
+
 	records, err := reader.ReadAll()
-	if err != nil || len(records) <= 1 {
-		http.Error(w, "インポート対象のデータ行が存在しません", http.StatusBadRequest)
+
+	if err != nil {
+		http.Error(w, fmt.Sprintf("CSVの読み込み解析エラー: %v (※ファイルがUTF-8で保存されているか確認してください)", err), http.StatusBadRequest)
+		return
+	}
+	if len(records) <= 1 {
+		http.Error(w, "インポート対象のデータ行が存在しません (ヘッダー行のみ、または空ファイルです)", http.StatusBadRequest)
 		return
 	}
 
@@ -550,6 +559,11 @@ func (h *CsvHandler) importItems(rows [][]string) error {
 			continue
 		}
 
+		// 途中に混入した見出し・ヘッダー行の自動スキップ
+		if getCol(0) == "item_id" || itemNameTrimmed == "品名" || getCol(12) == "supplier_name" {
+			continue
+		}
+
 		itemID := getCol(0)
 		smallCategoryID := getCol(1)
 		if smallCategoryID == "" {
@@ -568,7 +582,7 @@ func (h *CsvHandler) importItems(rows [][]string) error {
 			return fmt.Errorf("%d行目: メーカー名検証エラー [%s]: %w", i+2, rawMaker, err)
 		}
 
-		// 2. 仕入先名の検証・照合・仕入先ID取得 (12列目に仕入先名がある場合。空の場合は SUP-001 を自動適用)
+		// 2. 仕入先名（13列目/インデックス12）から仕入先IDを動的検証・取得
 		rawSupplier := getCol(12)
 		supplierID, err := h.supplierService.ValidateAndGetSupplierID(rawSupplier)
 		if err != nil {
@@ -581,11 +595,12 @@ func (h *CsvHandler) importItems(rows [][]string) error {
 			unit = "個"
 		}
 
+		// 3. 仕入値の取得・パース
 		purchasePrice := 0.0
 		if rawPrice := getCol(8); rawPrice != "" {
 			parsedPrice, err := utils.ParseCurrencyString(rawPrice)
 			if err != nil {
-				return fmt.Errorf("%d行目: 単価パースエラー: %w", i+2, err)
+				return fmt.Errorf("%d行目: 単価パースエラー [%s]: %w", i+2, rawPrice, err)
 			}
 			purchasePrice = parsedPrice
 		}
@@ -593,13 +608,14 @@ func (h *CsvHandler) importItems(rows [][]string) error {
 		// ★ 売価未確定のため仕入れ値の1.7倍を代入（四捨五入）
 		sellingPrice := math.Round(purchasePrice * 1.7)
 
+		// 4. 仕入値更新日（和暦 R8.9.1 / 西暦 両対応）のパース
 		var sellingPriceUpdatedAt time.Time
 		if rawDate := getCol(9); rawDate != "" {
-			if t, err := time.Parse("2006-01-02 15:04:05", rawDate); err == nil {
-				sellingPriceUpdatedAt = t
-			} else if t, err := time.Parse("2006-01-02", rawDate); err == nil {
-				sellingPriceUpdatedAt = t
+			parsedDate, err := utils.ParseFlexibleDate(rawDate)
+			if err != nil {
+				return fmt.Errorf("%d行目: 日付パースエラー [%s]: %w", i+2, rawDate, err)
 			}
+			sellingPriceUpdatedAt = parsedDate
 		}
 
 		reorderPoint := 0
@@ -648,29 +664,33 @@ func (h *CsvHandler) importItems(rows [][]string) error {
 		}
 
 		if err := h.itemService.UpsertItem(&item); err != nil {
-			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, item.ItemID, err)
+			return fmt.Errorf("%d行目 [%s] 品目登録エラー: %w", i+2, item.ItemID, err)
 		}
 
-		// B. supplier_items / item_prices へ同時登録
+		// B. supplier_items および item_prices テーブルへ同時登録
 		if purchasePrice > 0 {
 			supplierItem := model.SupplierItem{
-				SupplierID:         supplierID,
+				SupplierID:         supplierID, // 13列目から判定された仕入先ID
 				ItemID:             itemID,
-				SupplierItemNumber: itemNumberTrimmed, // 仕入先品番に型式を代入 (NULL化防止)
+				SupplierItemNumber: itemNumberTrimmed, // 型式を仕入先品番に代入 (NULL化防止)
 				IsPrimary:          true,
 				MinOrderQty:        1,
 				PackingUnitQty:     1,
 			}
-			_ = h.supplierService.UpsertSupplierItem(&supplierItem)
+			if err := h.supplierService.UpsertSupplierItem(&supplierItem); err != nil {
+				return fmt.Errorf("%d行目 [%s] 取扱設定登録エラー: %w", i+2, itemID, err)
+			}
 
 			itemPrice := model.ItemPrice{
-				SupplierID:     supplierID,
+				SupplierID:     supplierID, // 13列目から判定された仕入先ID
 				ItemID:         itemID,
 				PurchasePrice:  purchasePrice,
 				StartDate:      sellingPriceUpdatedAt,
 				RevisionReason: "CSV一括インポート初期登録",
 			}
-			_ = h.supplierService.AddItemPrice(&itemPrice)
+			if err := h.supplierService.AddItemPrice(&itemPrice); err != nil {
+				return fmt.Errorf("%d行目 [%s] 単価履歴登録エラー: %w", i+2, itemID, err)
+			}
 		}
 	}
 	return nil

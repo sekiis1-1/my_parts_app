@@ -30,6 +30,7 @@ func InitSchema() error {
 		// &model.StockTransaction{},
 		// &model.ManagedAsset{},
 		&model.PurchaseOrder{},
+		&model.PurchaseOrderSite{},
 		&model.PurchaseOrderItem{},
 		&model.Maker{},
 	)
@@ -138,15 +139,6 @@ func SeedInitialData() error {
 	}
 	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&supplierItems).Error; err != nil {
 		return fmt.Errorf("supplier_items seed failed: %w", err)
-	}
-
-	// 7. 単価履歴 (item_prices)
-	itemPrices := []model.ItemPrice{
-		{SupplierID: "SUP-003", ItemID: "ITM-MOT-0001", PurchasePrice: 109400, StartDate: parseDate("2026-07-01"), RevisionReason: "初期登録"},
-		{SupplierID: "SUP-002", ItemID: "ITM-RLY-0001", PurchasePrice: 2260, StartDate: parseDate("2026-05-13"), RevisionReason: "初期登録"},
-	}
-	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&itemPrices).Error; err != nil {
-		return fmt.Errorf("item_prices seed failed: %w", err)
 	}
 
 	// 8. 倉庫 (warehouses)

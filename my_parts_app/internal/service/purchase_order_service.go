@@ -9,7 +9,7 @@ import (
 
 type PurchaseOrderService interface {
 	CreateOrder(order *model.PurchaseOrder) error
-	CreateBulkOrders(input *model.BulkCreatePurchaseOrderInput) ([]*model.PurchaseOrder, error) // ★追加
+	CreateBulkOrders(input *model.BulkCreatePurchaseOrderInput) ([]*model.PurchaseOrder, error)
 	GetOrderByID(orderID int) (*model.PurchaseOrder, error)
 	GetAllOrders() ([]model.PurchaseOrder, error)
 	ReceiveOrderItem(orderID, orderItemID int, warehouseID, employeeID string) error
@@ -33,31 +33,39 @@ func NewPurchaseOrderService(poRepo repository.PurchaseOrderRepository) Purchase
 	}
 }
 
-// CreateOrder 単一の発注登録処理
+// CreateOrder 単一の発注登録処理（三層構造対応）
 func (s *purchaseOrderService) CreateOrder(order *model.PurchaseOrder) error {
 	if order.SupplierID == "" || order.EmployeeID == "" {
 		return fmt.Errorf("仕入先および担当従業員は必須です")
 	}
-	if len(order.Items) == 0 {
-		return fmt.Errorf("明細が1件も指定されていません")
+	if len(order.Sites) == 0 {
+		return fmt.Errorf("明細情報が指定されていません")
+	}
+
+	totalItemsCount := 0
+	var calculatedShippingFee float64
+	for _, site := range order.Sites {
+		totalItemsCount += len(site.Items)
+		for _, item := range site.Items {
+			calculatedShippingFee += item.ShippingFee
+		}
+	}
+
+	if totalItemsCount == 0 {
+		return fmt.Errorf("発注明細が1件も指定されていません")
 	}
 
 	if order.Status == "" {
 		order.Status = "ORDERED"
 	}
 
-	// 各明細の送料から全体の合計送料を自動計算（指定がない場合の補完）
 	if order.ShippingFee == 0 {
-		var totalFee float64
-		for _, item := range order.Items {
-			totalFee += item.ShippingFee
-		}
-		order.ShippingFee = totalFee
+		order.ShippingFee = calculatedShippingFee
 	}
 
 	tx := s.poRepo.GetDB().Begin()
 	if tx.Error != nil {
-		return fmt.Errorf("トランザクション開始エラー: %w (ID: %d)", tx.Error, order.OrderID)
+		return fmt.Errorf("トランザクション開始エラー: %w", tx.Error)
 	}
 	defer tx.Rollback()
 
@@ -68,7 +76,7 @@ func (s *purchaseOrderService) CreateOrder(order *model.PurchaseOrder) error {
 	return tx.Commit().Error
 }
 
-// CreateBulkOrders 一括発注登録（仕入先ごとに自動分割して作成）
+// CreateBulkOrders 現場起点一括発注（仕入先ごとに3層構造の発注データに自動分割して作成）
 func (s *purchaseOrderService) CreateBulkOrders(input *model.BulkCreatePurchaseOrderInput) ([]*model.PurchaseOrder, error) {
 	if input.EmployeeID == "" {
 		return nil, fmt.Errorf("発注担当者は必須です")
@@ -94,7 +102,7 @@ func (s *purchaseOrderService) CreateBulkOrders(input *model.BulkCreatePurchaseO
 
 	var createdOrders []*model.PurchaseOrder
 
-	// 2. 仕入先ごとに PurchaseOrder ヘッダーと明細を作成
+	// 2. 仕入先ごとに PurchaseOrder ヘッダー、Site、明細を作成
 	for supplierID, items := range groupedItems {
 		var totalShippingFee float64
 		var poItems []model.PurchaseOrderItem
@@ -110,16 +118,20 @@ func (s *purchaseOrderService) CreateBulkOrders(input *model.BulkCreatePurchaseO
 			})
 		}
 
-		po := &model.PurchaseOrder{
-			OrderDate:          input.OrderDate,
-			SupplierID:         supplierID,
-			EmployeeID:         input.EmployeeID,
+		poSite := model.PurchaseOrderSite{
 			SiteName:           input.SiteName,
 			AssignedEmployeeID: input.AssignedEmployeeID,
-			ShippingFee:        totalShippingFee,
-			Status:             "ORDERED",
-			Notes:              input.Notes,
 			Items:              poItems,
+		}
+
+		po := &model.PurchaseOrder{
+			OrderDate:   input.OrderDate,
+			SupplierID:  supplierID,
+			EmployeeID:  input.EmployeeID,
+			ShippingFee: totalShippingFee,
+			Status:      "ORDERED",
+			Notes:       input.Notes,
+			Sites:       []model.PurchaseOrderSite{poSite},
 		}
 
 		if err := s.poRepo.CreateOrder(tx, po); err != nil {
@@ -147,13 +159,8 @@ func (s *purchaseOrderService) GetAllOrders() ([]model.PurchaseOrder, error) {
 	return s.poRepo.GetAllOrders()
 }
 
-// ReceiveOrderItem 入荷登録処理（明細入荷処理 ＋ StockTransaction 自動入庫 ＋ 発注ステータス更新）
+// ReceiveOrderItem 入荷登録処理（明細入荷処理 ＋ 発注ステータス更新）
 func (s *purchaseOrderService) ReceiveOrderItem(orderID, orderItemID int, warehouseID, employeeID string) error {
-	if warehouseID == "" {
-		return fmt.Errorf("入荷先倉庫IDを指定してください (ID: %d)", orderID)
-	}
-
-	// 1. 対象発注レコードの確認
 	order, err := s.poRepo.GetOrderByID(orderID)
 	if err != nil || order == nil {
 		return fmt.Errorf("対象の発注情報が見つかりません (ID: %d)", orderID)
@@ -161,10 +168,16 @@ func (s *purchaseOrderService) ReceiveOrderItem(orderID, orderItemID int, wareho
 
 	// 対象明細の抽出
 	var targetItem *model.PurchaseOrderItem
-	for i := range order.Items {
-		if order.Items[i].OrderItemID == orderItemID {
-			targetItem = &order.Items[i]
-			break
+	allReceived := true
+
+	for i := range order.Sites {
+		for j := range order.Sites[i].Items {
+			item := &order.Sites[i].Items[j]
+			if item.OrderItemID == orderItemID {
+				targetItem = item
+			} else if item.ReceivedAt == nil {
+				allReceived = false
+			}
 		}
 	}
 
@@ -205,16 +218,16 @@ func (s *purchaseOrderService) ReceiveOrderItem(orderID, orderItemID int, wareho
 	// }
 
 	// (C) 全明細の入荷状態を判定して、発注ヘッダーのステータスを更新
-	allReceived := true
-	for _, item := range order.Items {
-		if item.OrderItemID == orderItemID {
-			continue // 今回入荷した明細
-		}
-		if item.ReceivedAt == nil {
-			allReceived = false
-			break
-		}
-	}
+	// allReceived := true
+	// for _, item := range order.Items {
+	// 	if item.OrderItemID == orderItemID {
+	// 		continue // 今回入荷した明細
+	// 	}
+	// 	if item.ReceivedAt == nil {
+	// 		allReceived = false
+	// 		break
+	// 	}
+	// }
 
 	newStatus := "PARTIAL"
 	if allReceived {

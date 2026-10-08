@@ -73,7 +73,13 @@ func (h *SupplierHandler) HandleSupplierItems(w http.ResponseWriter, r *http.Req
 			return
 		}
 
-		http.Error(w, "supplier_id または item_id パラメーターが必要です", http.StatusBadRequest)
+		// ★ 修正: パラメータ未指定の場合は全件取得 (GetAllSupplierItems)
+		list, err := h.service.GetAllSupplierItems()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		json.NewEncoder(w).Encode(list)
 
 	case http.MethodPost:
 		var si model.SupplierItem
@@ -100,9 +106,21 @@ func (h *SupplierHandler) HandlePriceHistory(w http.ResponseWriter, r *http.Requ
 		supplierID := r.URL.Query().Get("supplier_id")
 		itemID := r.URL.Query().Get("item_id")
 
-		list, err := h.service.GetPriceHistory(supplierID, itemID)
+		// ★ 修正: 両方のパラメータが揃っている場合のみ特定の履歴を取得
+		if supplierID != "" && itemID != "" {
+			list, err := h.service.GetPriceHistory(supplierID, itemID)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			json.NewEncoder(w).Encode(list)
+			return
+		}
+
+		// ★ 修正: パラメータが未指定の場合は全件取得 (GetAllItemPrices)
+		list, err := h.service.GetAllItemPrices()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		json.NewEncoder(w).Encode(list)

@@ -8,7 +8,7 @@
         :class="{ active: activeMode === 'supplier_based' }"
         @click="activeMode = 'supplier_based'"
       >
-        仕入先起点で発注（メイン）
+        仕入先起点で発注（現場別三層対応）
       </button>
       <button
         :class="{ active: activeMode === 'site_based' }"
@@ -25,13 +25,14 @@
     </div>
 
     <!-- =================================================== -->
-    <!-- 1. 仕入先起点で発注 (メイン)                        -->
+    <!-- 1. 仕入先起点で発注（三層構造 ＋ 3段階連動入力）  -->
     <!-- =================================================== -->
     <div v-if="activeMode === 'supplier_based'" class="card">
       <h3>仕入先指定発注</h3>
-      <p class="description">特定の仕入先に対して品目をまとめて発注します。</p>
+      <p class="description">特定の仕入先に対して、現場別にまとめた資材を発注します。</p>
 
       <form @submit.prevent="submitSupplierOrder" class="form-container">
+        <!-- 1層目: ヘッダー基本情報 -->
         <div class="form-row">
           <label>
             発注日 *:
@@ -58,120 +59,193 @@
         </div>
 
         <div class="form-row">
-          <label>
-            現場名 (任意):
-            <input type="text" v-model="supplierForm.site_name" placeholder="例: ○○ビル改修現場" />
-          </label>
-          <label>
-            現場担当者 (任意):
-            <select v-model="supplierForm.assigned_employee_id">
-              <option value="">選択してください</option>
-              <option v-for="e in employees" :key="e.employee_id" :value="e.employee_id">
-                {{ e.employee_name }}
-              </option>
-            </select>
-          </label>
-        </div>
-
-        <div class="form-row">
           <label class="full-width">
-            備考:
+            全体備考:
             <input type="text" v-model="supplierForm.notes" placeholder="納入に関する伝達事項など" />
           </label>
         </div>
 
-        <!-- 明細テーブル -->
-        <div class="table-section">
-          <h4>発注明細</h4>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th style="width: 38%;">品目 (メーカー / 品名 / 型式) *</th>
-                <th style="width: 10%;">数量 *</th>
-                <th style="width: 15%;">単価 (円)</th>
-                <th style="width: 12%;">送料 (円)</th>
-                <th style="width: 18%;">明細備考</th>
-                <th style="width: 7%;">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(item, index) in supplierForm.items" :key="index">
-                <td>
-                  <div class="item-cell">
-                    <select
-                      v-model="item.item_id"
-                      @change="onSupplierFormItemChange(item)"
-                      :disabled="!supplierForm.supplier_id"
-                      required
-                    >
-                      <option value="">
-                        {{ supplierForm.supplier_id ? '品目を選択してください' : '先に上部で仕入先を選択してください' }}
-                      </option>
-                      <option value="__NEW__" class="option-new">+ 新規品目を入力する</option>
-                      <option
-                        v-for="i in getFilteredItems(supplierForm.supplier_id)"
-                        :key="i.item_id"
-                        :value="i.item_id"
+        <!-- 2層目: 現場グループコンテナ -->
+        <div class="sites-container mt-10">
+          <h4>2. 納入現場・発注明細</h4>
+
+          <div v-for="(site, siteIdx) in supplierForm.sites" :key="siteIdx" class="site-card">
+            <div class="site-header">
+              <span class="site-title">現場グループ #{{ siteIdx + 1 }}</span>
+              <button
+                type="button"
+                class="btn-danger-sm"
+                @click="removeSupplierSite(siteIdx)"
+                :disabled="supplierForm.sites.length === 1"
+              >
+                現場を削除
+              </button>
+            </div>
+
+            <div class="form-row">
+              <label>
+                現場名 (任意):
+                <input type="text" v-model="site.site_name" placeholder="例: ○○ビル改修現場（※空欄の場合は在庫補充）" />
+              </label>
+              <label>
+                現場担当者 (任意):
+                <select v-model="site.assigned_employee_id">
+                  <option value="">選択してください</option>
+                  <option v-for="e in employees" :key="e.employee_id" :value="e.employee_id">
+                    {{ e.employee_name }}
+                  </option>
+                </select>
+              </label>
+            </div>
+
+            <!-- 3層目: 現場内の明細テーブル -->
+            <div class="table-section mt-10">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width: 18%;">メーカー *</th>
+                    <th style="width: 20%;">品名 *</th>
+                    <th style="width: 20%;">型式 / メーカー品番 *</th>
+                    <th style="width: 8%;">数量 *</th>
+                    <th style="width: 11%;">単価 (円)</th>
+                    <th style="width: 9%;">送料 (円)</th>
+                    <th style="width: 9%;">明細備考</th>
+                    <th style="width: 5%;">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(item, itemIdx) in site.items" :key="itemIdx">
+                    <!-- 1段階目: メーカー -->
+                    <td>
+                      <select
+                        v-model="item.selected_maker"
+                        @change="onMakerChange(item)"
+                        :disabled="!supplierForm.supplier_id"
+                        required
                       >
-                        {{ i.item_name }} {{ i.item_number ? `(${i.item_number})` : '' }}
-                      </option>
-                    </select>
+                        <option value="">
+                          {{ supplierForm.supplier_id ? 'メーカー選択' : '仕入先未選択' }}
+                        </option>
+                        <option value="__NEW__" class="option-new">+ 新規メーカー入力</option>
+                        <option
+                          v-for="m in getFilteredMakers(supplierForm.supplier_id)"
+                          :key="m"
+                          :value="m"
+                        >
+                          {{ m }}
+                        </option>
+                      </select>
+                      <input
+                        v-if="item.selected_maker === '__NEW__'"
+                        type="text"
+                        v-model="item.custom_maker"
+                        placeholder="メーカー名を入力"
+                        class="mt-4"
+                        required
+                      />
+                    </td>
 
-                    <div v-if="item.item_id === '__NEW__'" class="custom-item-inputs">
-                      <div class="input-tag">メーカー</div>
-                      <input type="text" v-model="item.custom_maker" placeholder="例: ACME" required />
-                      <div class="input-tag">品名</div>
-                      <input type="text" v-model="item.custom_item_name" placeholder="例: 高圧ポンプ" required />
-                      <div class="input-tag">型式 / メーカー品番</div>
-                      <input type="text" v-model="item.custom_item_number" placeholder="例: PU-2026" required />
-                    </div>
+                    <!-- 2段階目: 品名 (supplier_idを引数に追加) -->
+                    <td>
+                      <select
+                        v-if="item.selected_maker !== '__NEW__'"
+                        v-model="item.selected_item_name"
+                        @change="onItemNameChange(supplierForm.supplier_id, item)"
+                        :disabled="!item.selected_maker"
+                        required
+                      >
+                        <option value="">品名選択</option>
+                        <option value="__NEW__" class="option-new">+ 新規品名入力</option>
+                        <option
+                          v-for="name in getFilteredItemNames(supplierForm.supplier_id, item.selected_maker)"
+                          :key="name"
+                          :value="name"
+                        >
+                          {{ name }}
+                        </option>
+                      </select>
+                      <input
+                        v-if="item.selected_maker === '__NEW__' || item.selected_item_name === '__NEW__'"
+                        type="text"
+                        v-model="item.custom_item_name"
+                        placeholder="品名を入力"
+                        class="mt-4"
+                        required
+                      />
+                    </td>
 
-                    <div v-else-if="item.item_id" class="item-details">
-                      <div class="item-maker">メーカー: {{ getItemMaker(item.item_id) || '-' }}</div>
-                      <div class="item-name">{{ getItemName(item.item_id) }}</div>
-                      <div class="item-number">型式: {{ getItemNumber(item.item_id) || '-' }}</div>
-                    </div>
-                  </div>
-                </td>
-                <td>
-                  <input type="number" min="1" v-model.number="item.quantity" required />
-                </td>
-                <td>
-                  <input type="number" min="0" v-model.number="item.unit_price" />
-                  <div v-if="isPriceChanged(supplierForm.supplier_id, item)" class="price-notice">
-                    改定登録対象
-                  </div>
-                </td>
-                <td>
-                  <input type="number" min="0" v-model.number="item.shipping_fee" />
-                </td>
-                <td>
-                  <input type="text" v-model="item.item_notes" placeholder="備考" />
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    class="btn-sm btn-danger"
-                    @click="removeSupplierFormItem(index)"
-                    :disabled="supplierForm.items.length === 1"
-                  >
-                    削除
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                    <!-- 3段階目: 型式 / 品番 -->
+                    <td>
+                      <select
+                        v-if="item.selected_maker !== '__NEW__' && item.selected_item_name !== '__NEW__'"
+                        v-model="item.item_id"
+                        @change="onItemNumberChange(supplierForm.supplier_id, item)"
+                        :disabled="!item.selected_item_name"
+                        required
+                      >
+                        <option value="">型式/品番選択</option>
+                        <option value="__NEW__" class="option-new">+ 新規型式入力</option>
+                        <option
+                          v-for="itm in getFilteredItemNumbers(supplierForm.supplier_id, item.selected_maker, item.selected_item_name)"
+                          :key="itm.item_id"
+                          :value="itm.item_id"
+                        >
+                          {{ itm.item_number || '（型式指定なし）' }}
+                        </option>
+                      </select>
+                      <input
+                        v-if="item.selected_maker === '__NEW__' || item.selected_item_name === '__NEW__' || item.item_id === '__NEW__'"
+                        type="text"
+                        v-model="item.custom_item_number"
+                        placeholder="型式/品番を入力"
+                        class="mt-4"
+                        required
+                      />
+                    </td>
 
-          <div class="table-actions">
-            <button type="button" class="btn-secondary" @click="addSupplierFormItem">+ 明細行を追加</button>
+                    <td>
+                      <input type="number" min="1" v-model.number="item.quantity" required />
+                    </td>
+                    <td>
+                      <input type="number" min="0" v-model.number="item.unit_price" />
+                      <div v-if="isPriceChanged(supplierForm.supplier_id, item)" class="price-notice">
+                        改定登録対象
+                      </div>
+                    </td>
+                    <td>
+                      <input type="number" min="0" v-model.number="item.shipping_fee" />
+                    </td>
+                    <td>
+                      <input type="text" v-model="item.item_notes" placeholder="備考" />
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        class="btn-sm btn-danger"
+                        @click="removeSupplierSiteItem(siteIdx, itemIdx)"
+                        :disabled="site.items.length === 1"
+                      >
+                        削除
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <div class="table-actions">
+                <button type="button" class="btn-secondary-sm" @click="addSupplierSiteItem(siteIdx)">+ 明細行を追加</button>
+              </div>
+            </div>
           </div>
+
+          <button type="button" class="btn-secondary mt-10" @click="addSupplierSite">+ 現場グループを追加</button>
         </div>
 
         <div class="summary-footer">
           <div class="total-display">
-            <span>品目小計: <strong>¥{{ calcTotalAmount(supplierForm.items).toLocaleString() }}</strong></span>
-            <span>送料合計: <strong>¥{{ calcTotalShipping(supplierForm.items).toLocaleString() }}</strong></span>
-            <span class="grand-total">総合計: <strong>¥{{ (calcTotalAmount(supplierForm.items) + calcTotalShipping(supplierForm.items)).toLocaleString() }}</strong></span>
+            <span>品目小計: <strong>¥{{ calcAllSupplierAmount().toLocaleString() }}</strong></span>
+            <span>送料合計: <strong>¥{{ calcAllSupplierShipping().toLocaleString() }}</strong></span>
+            <span class="grand-total">総合計: <strong>¥{{ (calcAllSupplierAmount() + calcAllSupplierShipping()).toLocaleString() }}</strong></span>
           </div>
           <button type="submit" class="btn-primary" :disabled="isSubmitting || !supplierForm.supplier_id">
             {{ isSubmitting ? '登録中...' : '発注を発行' }}
@@ -181,7 +255,7 @@
     </div>
 
     <!-- =================================================== -->
-    <!-- 2. 現場起点で一括発注                               -->
+    <!-- 2. 現場起点で一括発注（3段階連動対応）              -->
     <!-- =================================================== -->
     <div v-if="activeMode === 'site_based'" class="card">
       <h3>現場起点 一括発注登録</h3>
@@ -225,17 +299,19 @@
         </div>
 
         <div class="table-section">
-          <h4>発注明細（仕入先・送料個別指定）</h4>
+          <h4>発注明細（仕入先・メーカー・品名・型式指定）</h4>
           <table class="data-table">
             <thead>
               <tr>
-                <th style="width: 18%;">仕入先 *</th>
-                <th style="width: 30%;">品目 (メーカー / 品名 / 型式) *</th>
-                <th style="width: 8%;">数量 *</th>
-                <th style="width: 12%;">単価 (円)</th>
-                <th style="width: 10%;">送料 (円)</th>
-                <th style="width: 16%;">明細備考</th>
-                <th style="width: 6%;">操作</th>
+                <th style="width: 15%;">仕入先 *</th>
+                <th style="width: 15%;">メーカー *</th>
+                <th style="width: 18%;">品名 *</th>
+                <th style="width: 18%;">型式 / メーカー品番 *</th>
+                <th style="width: 7%;">数量 *</th>
+                <th style="width: 10%;">単価 (円)</th>
+                <th style="width: 7%;">送料 (円)</th>
+                <th style="width: 6%;">明細備考</th>
+                <th style="width: 4%;">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -248,43 +324,93 @@
                     </option>
                   </select>
                 </td>
+
+                <!-- 1段階目: メーカー -->
                 <td>
-                  <div class="item-cell">
-                    <select
-                      v-model="item.item_id"
-                      @change="onSiteFormItemChange(item)"
-                      :disabled="!item.supplier_id"
-                      required
+                  <select
+                    v-model="item.selected_maker"
+                    @change="onMakerChange(item)"
+                    :disabled="!item.supplier_id"
+                    required
+                  >
+                    <option value="">メーカー選択</option>
+                    <option value="__NEW__" class="option-new">+ 新規メーカー入力</option>
+                    <option
+                      v-for="m in getFilteredMakers(item.supplier_id)"
+                      :key="m"
+                      :value="m"
                     >
-                      <option value="">
-                        {{ item.supplier_id ? '品目を選択してください' : '先に仕入先を選択してください' }}
-                      </option>
-                      <option value="__NEW__" class="option-new">+ 新規品目を入力する</option>
-                      <option
-                        v-for="i in getFilteredItems(item.supplier_id)"
-                        :key="i.item_id"
-                        :value="i.item_id"
-                      >
-                        {{ i.item_name }} {{ i.item_number ? `(${i.item_number})` : '' }}
-                      </option>
-                    </select>
-
-                    <div v-if="item.item_id === '__NEW__'" class="custom-item-inputs">
-                      <div class="input-tag">メーカー</div>
-                      <input type="text" v-model="item.custom_maker" placeholder="例: ACME" required />
-                      <div class="input-tag">品名</div>
-                      <input type="text" v-model="item.custom_item_name" placeholder="例: 高圧ポンプ" required />
-                      <div class="input-tag">型式 / メーカー品番</div>
-                      <input type="text" v-model="item.custom_item_number" placeholder="例: PU-2026" required />
-                    </div>
-
-                    <div v-else-if="item.item_id" class="item-details">
-                      <div class="item-maker">メーカー: {{ getItemMaker(item.item_id) || '-' }}</div>
-                      <div class="item-name">{{ getItemName(item.item_id) }}</div>
-                      <div class="item-number">型式: {{ getItemNumber(item.item_id) || '-' }}</div>
-                    </div>
-                  </div>
+                      {{ m }}
+                    </option>
+                  </select>
+                  <input
+                    v-if="item.selected_maker === '__NEW__'"
+                    type="text"
+                    v-model="item.custom_maker"
+                    placeholder="メーカー名"
+                    class="mt-4"
+                    required
+                  />
                 </td>
+
+                <!-- 2段階目: 品名 (item.supplier_idを引数に追加) -->
+                <td>
+                  <select
+                    v-if="item.selected_maker !== '__NEW__'"
+                    v-model="item.selected_item_name"
+                    @change="onItemNameChange(item.supplier_id, item)"
+                    :disabled="!item.selected_maker"
+                    required
+                  >
+                    <option value="">品名選択</option>
+                    <option value="__NEW__" class="option-new">+ 新規品名入力</option>
+                    <option
+                      v-for="name in getFilteredItemNames(item.supplier_id, item.selected_maker)"
+                      :key="name"
+                      :value="name"
+                    >
+                      {{ name }}
+                    </option>
+                  </select>
+                  <input
+                    v-if="item.selected_maker === '__NEW__' || item.selected_item_name === '__NEW__'"
+                    type="text"
+                    v-model="item.custom_item_name"
+                    placeholder="品名"
+                    class="mt-4"
+                    required
+                  />
+                </td>
+
+                <!-- 3段階目: 型式 / 品番 -->
+                <td>
+                  <select
+                    v-if="item.selected_maker !== '__NEW__' && item.selected_item_name !== '__NEW__'"
+                    v-model="item.item_id"
+                    @change="onItemNumberChange(item.supplier_id, item)"
+                    :disabled="!item.selected_item_name"
+                    required
+                  >
+                    <option value="">型式/品番選択</option>
+                    <option value="__NEW__" class="option-new">+ 新規型式入力</option>
+                    <option
+                      v-for="itm in getFilteredItemNumbers(item.supplier_id, item.selected_maker, item.selected_item_name)"
+                      :key="itm.item_id"
+                      :value="itm.item_id"
+                    >
+                      {{ itm.item_number || '（型式指定なし）' }}
+                    </option>
+                  </select>
+                  <input
+                    v-if="item.selected_maker === '__NEW__' || item.selected_item_name === '__NEW__' || item.item_id === '__NEW__'"
+                    type="text"
+                    v-model="item.custom_item_number"
+                    placeholder="型式/品番"
+                    class="mt-4"
+                    required
+                  />
+                </td>
+
                 <td>
                   <input type="number" min="1" v-model.number="item.quantity" required />
                 </td>
@@ -333,7 +459,7 @@
     </div>
 
     <!-- =================================================== -->
-    <!-- 3. 発注履歴・入荷確認                               -->
+    <!-- 3. 発注履歴・入荷確認                              -->
     <!-- =================================================== -->
     <div v-if="activeMode === 'history'" class="card">
       <h3>発注履歴・入荷処理</h3>
@@ -345,7 +471,6 @@
             <th>発注ID</th>
             <th>発注日</th>
             <th>仕入先名</th>
-            <th>現場名</th>
             <th>登録者名</th>
             <th>送料</th>
             <th>ステータス</th>
@@ -358,7 +483,6 @@
               <td><strong>#{{ order.order_id }}</strong></td>
               <td>{{ order.order_date }}</td>
               <td>{{ order.supplier?.supplier_name || order.supplier_name || `ID: ${order.supplier_id}` }}</td>
-              <td>{{ order.site_name || '-' }}</td>
               <td>{{ order.employee?.employee_name || order.employee_name || `ID: ${order.employee_id}` }}</td>
               <td>¥{{ order.shipping_fee?.toLocaleString() }}</td>
               <td>
@@ -368,64 +492,71 @@
               </td>
               <td>
                 <button class="btn-secondary btn-sm" @click="toggleOrderDetails(order.order_id)">
-                  {{ expandedOrderId === order.order_id ? '閉じる' : '明細表示' }}
+                  {{ expandedOrderId === order.order_id ? '閉じる' : '現場・明細表示' }}
                 </button>
               </td>
             </tr>
 
-            <!-- 明細行アコーディオン展開 -->
+            <!-- 三層展開行 -->
             <tr v-if="expandedOrderId === order.order_id" class="details-row">
-              <td colspan="8">
+              <td colspan="7">
                 <div v-if="loadingDetails" class="p-10 text-muted">明細読み込み中...</div>
                 <div v-else-if="currentOrderDetails" class="details-container">
-                  <h5>発注ID #{{ currentOrderDetails.order_id }} 明細一覧</h5>
-                  <p v-if="currentOrderDetails.notes" class="notes-text">備考: {{ currentOrderDetails.notes }}</p>
+                  <h5>発注ID #{{ currentOrderDetails.order_id }} 現場別明細一覧</h5>
+                  <p v-if="currentOrderDetails.notes" class="notes-text">全体備考: {{ currentOrderDetails.notes }}</p>
 
-                  <table class="data-table sub-table">
-                    <thead>
-                      <tr>
-                        <th>明細ID</th>
-                        <th>メーカー</th>
-                        <th>品名</th>
-                        <th>型式</th>
-                        <th>数量</th>
-                        <th>単価</th>
-                        <th>入荷状態</th>
-                        <th>操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr v-for="item in currentOrderDetails.items" :key="item.order_item_id">
-                        <td>{{ item.order_item_id }}</td>
-                        <td>{{ item.maker || '-' }}</td>
-                        <td><strong>{{ item.item_name }}</strong></td>
-                        <td>{{ item.item_number || '-' }}</td>
-                        <td>{{ item.quantity }} {{ item.unit || '個' }}</td>
-                        <td>¥{{ item.unit_price?.toLocaleString() }}</td>
-                        <td>
-                          <span v-if="item.received_at" class="badge-success">
-                            入荷済 ({{ formatDate(item.received_at) }})
-                          </span>
-                          <span v-else class="badge-warning">未入荷</span>
-                        </td>
-                        <td>
-                          <button
-                            v-if="!item.received_at"
-                            class="btn-primary btn-sm"
-                            @click="receiveItem(currentOrderDetails.order_id, item.order_item_id)"
-                          >
-                            入荷確定
-                          </button>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
+                  <div v-for="site in currentOrderDetails.sites" :key="site.order_site_id" class="site-detail-block mt-10">
+                    <div class="site-detail-header">
+                      <strong>現場名: {{ site.site_name || '（現場指定なし）' }}</strong>
+                      <span v-if="site.assigned_employee_name" class="ml-10 text-muted">担当: {{ site.assigned_employee_name }}</span>
+                    </div>
+
+                    <table class="data-table sub-table">
+                      <thead>
+                        <tr>
+                          <th>明細ID</th>
+                          <th>メーカー</th>
+                          <th>品名</th>
+                          <th>型式</th>
+                          <th>数量</th>
+                          <th>単価</th>
+                          <th>入荷状態</th>
+                          <th>操作</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="item in site.items" :key="item.order_item_id">
+                          <td>{{ item.order_item_id }}</td>
+                          <td>{{ item.maker || '-' }}</td>
+                          <td><strong>{{ item.item_name }}</strong></td>
+                          <td>{{ item.item_number || '-' }}</td>
+                          <td>{{ item.quantity }} {{ item.unit || '個' }}</td>
+                          <td>¥{{ item.unit_price?.toLocaleString() }}</td>
+                          <td>
+                            <span v-if="item.received_at" class="badge-success">
+                              入荷済 ({{ formatDate(item.received_at) }})
+                            </span>
+                            <span v-else class="badge-warning">未入荷</span>
+                          </td>
+                          <td>
+                            <button
+                              v-if="!item.received_at"
+                              class="btn-primary btn-sm"
+                              @click="receiveItem(currentOrderDetails.order_id, item.order_item_id)"
+                            >
+                              入荷確定
+                            </button>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </td>
             </tr>
           </template>
           <tr v-if="orderHistory.length === 0">
-            <td colspan="8" class="text-center p-20 text-muted">発注履歴が存在しません。</td>
+            <td colspan="7" class="text-center p-20 text-muted">発注履歴が存在しません。</td>
           </tr>
         </tbody>
       </table>
@@ -452,6 +583,8 @@ const loadingDetails = ref(false);
 
 const createEmptyItem = () => ({
   supplier_id: '',
+  selected_maker: '',
+  selected_item_name: '',
   item_id: '',
   custom_maker: '',
   custom_item_name: '',
@@ -463,15 +596,19 @@ const createEmptyItem = () => ({
   item_notes: ''
 });
 
+const createEmptySite = () => ({
+  site_name: '',
+  assigned_employee_id: '',
+  items: [createEmptyItem()]
+});
+
 // 1. 仕入先起点フォーム
 const supplierForm = reactive({
   order_date: new Date().toISOString().substring(0, 10),
   employee_id: '',
   supplier_id: '',
-  site_name: '',
-  assigned_employee_id: '',
   notes: '',
-  items: [createEmptyItem()]
+  sites: [createEmptySite()]
 });
 
 // 2. 現場起点フォーム
@@ -484,6 +621,8 @@ const siteForm = reactive({
   items: [createEmptyItem()]
 });
 
+const itemPrices = ref([]); // ★ 単価履歴マスタ (item_prices) 保持用変数
+
 // マスタデータ読み込み
 const loadMasterData = async () => {
   try {
@@ -495,12 +634,17 @@ const loadMasterData = async () => {
     if (resSI.ok) {
       supplierItems.value = await resSI.json();
     }
+
+    // ★ 追加: 単価履歴データ (/api/supplier-items/prices) を取得
+    const resIP = await fetch('/api/supplier-items/prices');
+    if (resIP.ok) {
+      itemPrices.value = await resIP.json();
+    }
   } catch (err) {
     console.error('マスタデータ取得エラー:', err);
   }
 };
 
-// 発注履歴取得
 const fetchOrderHistory = async () => {
   try {
     const res = await fetch('/api/purchase-orders');
@@ -517,12 +661,10 @@ const switchHistoryTab = () => {
   fetchOrderHistory();
 };
 
-// ★ 指摘3の修正：指定仕入先の取扱品目で絞り込み＆品名（五十音順）で昇順ソート
+// 該当仕入先で取扱可能な全品目を返すヘルパー
 const getFilteredItems = (supplierId) => {
   let list = items.value;
-
   if (supplierId) {
-    // 数値/文字列の型の違いによるスキップを防ぐため String() で統一比較
     const sIdStr = String(supplierId);
     const validItemIds = supplierItems.value
       .filter(si => String(si.supplier_id) === sIdStr)
@@ -532,91 +674,163 @@ const getFilteredItems = (supplierId) => {
       list = items.value.filter(i => validItemIds.includes(String(i.item_id)));
     }
   }
-
-  // ★ 日本語の五十音順（あいうえお順）にソートして返却
-  return [...list].sort((a, b) => {
-    const nameA = a.item_name || '';
-    const nameB = b.item_name || '';
-    return nameA.localeCompare(nameB, 'ja');
-  });
+  return list;
 };
 
+// 1. メーカー一覧の抽出（重複除去・五十音順）
+const getFilteredMakers = (supplierId) => {
+  const validItems = getFilteredItems(supplierId);
+  const makers = validItems.map(i => i.maker).filter(m => m && m.trim() !== '');
+  return [...new Set(makers)].sort((a, b) => a.localeCompare(b, 'ja'));
+};
+
+// 2. 選択メーカーに紐づく品名一覧の抽出（重複除去・五十音順）
+const getFilteredItemNames = (supplierId, maker) => {
+  if (!maker || maker === '__NEW__') return [];
+  const validItems = getFilteredItems(supplierId);
+  const names = validItems
+    .filter(i => String(i.maker) === String(maker))
+    .map(i => i.item_name)
+    .filter(n => n && n.trim() !== '');
+  return [...new Set(names)].sort((a, b) => a.localeCompare(b, 'ja'));
+};
+
+// 3. 選択「メーカー＋品名」に紐づく型式/品番（および ItemID）一覧
+const getFilteredItemNumbers = (supplierId, maker, itemName) => {
+  if (!maker || maker === '__NEW__' || !itemName || itemName === '__NEW__') return [];
+  const validItems = getFilteredItems(supplierId);
+  return validItems.filter(
+    i => String(i.maker) === String(maker) && String(i.item_name) === String(itemName)
+  );
+};
+
+// 連動ハンドラ
 const onMainSupplierChange = () => {
-  supplierForm.items.forEach(item => {
-    item.supplier_id = supplierForm.supplier_id;
-    if (item.item_id !== '__NEW__') {
-      const validItems = getFilteredItems(supplierForm.supplier_id);
-      if (!validItems.some(i => String(i.item_id) === String(item.item_id))) {
-        item.item_id = '';
-        item.unit_price = 0;
-        item.initial_unit_price = null;
-      } else if (item.item_id) {
-        onSupplierFormItemChange(item);
-      }
-    }
+  supplierForm.sites.forEach(site => {
+    site.items.forEach(item => {
+      item.supplier_id = supplierForm.supplier_id;
+      item.selected_maker = '';
+      item.selected_item_name = '';
+      item.item_id = '';
+      item.unit_price = 0;
+      item.initial_unit_price = null;
+    });
   });
 };
 
-const onSupplierFormItemChange = (item) => {
-  if (item.item_id === '__NEW__') {
-    item.unit_price = 0;
-    item.initial_unit_price = null;
+const onMakerChange = (item) => {
+  item.selected_item_name = '';
+  item.item_id = '';
+  item.unit_price = 0;
+  item.initial_unit_price = null;
+};
+
+// 【重要修正】品名変更時に型式が1つだけの場合は自動選択して単価も代入
+const onItemNameChange = (supplierId, item) => {
+  item.item_id = '';
+  item.unit_price = 0;
+  item.initial_unit_price = null;
+
+  if (!item.selected_maker || !item.selected_item_name || item.selected_item_name === '__NEW__') {
     return;
   }
-  setPriceForSelectedItem(supplierForm.supplier_id, item);
+
+  const candidates = getFilteredItemNumbers(supplierId, item.selected_maker, item.selected_item_name);
+
+  // 型式候補が1つだけなら自動選択して単価をセット
+  if (candidates.length === 1) {
+    item.item_id = candidates[0].item_id;
+    setPriceForSelectedItem(supplierId, item);
+  }
 };
 
 const onSiteFormSupplierChange = (item) => {
-  if (item.item_id === '__NEW__') return;
-  const validItems = getFilteredItems(item.supplier_id);
-  if (!validItems.some(i => String(i.item_id) === String(item.item_id))) {
-    item.item_id = '';
-    item.unit_price = 0;
-    item.initial_unit_price = null;
-  } else if (item.item_id) {
-    onSiteFormItemChange(item);
-  }
+  item.selected_maker = '';
+  item.selected_item_name = '';
+  item.item_id = '';
+  item.unit_price = 0;
+  item.initial_unit_price = null;
 };
 
-const onSiteFormItemChange = (item) => {
-  if (item.item_id === '__NEW__') {
+// 選択された品番に紐づく仕入単価 (item_prices.purchase_price) を自動代入する関数
+const setPriceForSelectedItem = async (supplierId, item) => {
+  if (!item.item_id || item.item_id === '__NEW__') {
     item.unit_price = 0;
     item.initial_unit_price = null;
     return;
   }
-  setPriceForSelectedItem(item.supplier_id, item);
+
+  const itemIdStr = String(item.item_id);
+  const supplierIdStr = supplierId ? String(supplierId) : '';
+
+  let foundPrice = 0;
+
+  // ヘルパー: メモリ配列から適用開始日が最も新しい単価を取得
+  const findFromMemory = (sId, iId) => {
+    if (!itemPrices.value || itemPrices.value.length === 0) return 0;
+    const matched = itemPrices.value.filter(
+      p => (sId ? String(p.supplier_id || p.SupplierID) === sId : true) && String(p.item_id || p.ItemID) === iId
+    );
+    if (matched.length > 0) {
+      matched.sort((a, b) => new Date(b.start_date || b.StartDate || 0) - new Date(a.start_date || a.StartDate || 0));
+      return Number(matched[0].purchase_price ?? matched[0].PurchasePrice ?? 0);
+    }
+    return 0;
+  };
+
+  // Step 1: 指定仕入先 + 品目IDでメモリ検索
+  foundPrice = findFromMemory(supplierIdStr, itemIdStr);
+
+  // Step 2: 他仕入先の同一品目でメモリ検索
+  if (foundPrice === 0) {
+    foundPrice = findFromMemory('', itemIdStr);
+  }
+
+  // Step 3: supplierItems マスタから補完検索
+  if (foundPrice === 0 && supplierIdStr && supplierItems.value.length > 0) {
+    const target = supplierItems.value.find(
+      si => String(si.supplier_id) === supplierIdStr && String(si.item_id) === itemIdStr
+    );
+    if (target) {
+      foundPrice = Number(target.latest_purchase_price ?? target.purchase_price ?? 0);
+    }
+  }
+
+  // Step 4: メモリにない場合、APIからピンポイントで最新単価を直接取得（安全柵）
+  if (foundPrice === 0 && supplierIdStr) {
+    try {
+      const res = await fetch(`/api/supplier-items/prices?supplier_id=${supplierIdStr}&item_id=${itemIdStr}`);
+      if (res.ok) {
+        const prices = await res.json();
+        if (prices && prices.length > 0) {
+          prices.sort((a, b) => new Date(b.start_date || b.StartDate || 0) - new Date(a.start_date || a.StartDate || 0));
+          foundPrice = Number(prices[0].purchase_price ?? prices[0].PurchasePrice ?? 0);
+        }
+      }
+    } catch (err) {
+      console.error('ピンポイント単価取得エラー:', err);
+    }
+  }
+
+  item.unit_price = foundPrice;
+  item.initial_unit_price = foundPrice;
 };
 
-const setPriceForSelectedItem = (supplierId, item) => {
-  if (!supplierId || !item.item_id) return;
-  const target = supplierItems.value.find(
-    si => String(si.supplier_id) === String(supplierId) && String(si.item_id) === String(item.item_id)
-  );
-  if (target && target.latest_purchase_price !== undefined) {
-    item.unit_price = Number(target.latest_purchase_price);
-    item.initial_unit_price = Number(target.latest_purchase_price);
+// 3段階目（型式/品番）選択時のイベントハンドラ
+const onItemNumberChange = (supplierId, item) => {
+  if (item.item_id && item.item_id !== '__NEW__') {
+    setPriceForSelectedItem(supplierId, item);
   } else {
     item.unit_price = 0;
-    item.initial_unit_price = 0;
+    item.initial_unit_price = null;
   }
-};
-
-const getItemMaker = (itemId) => {
-  const found = items.value.find(i => String(i.item_id) === String(itemId));
-  return found ? found.maker : '';
-};
-const getItemName = (itemId) => {
-  const found = items.value.find(i => String(i.item_id) === String(itemId));
-  return found ? found.item_name : '';
-};
-const getItemNumber = (itemId) => {
-  const found = items.value.find(i => String(i.item_id) === String(itemId));
-  return found ? found.item_number : '';
 };
 
 const isPriceChanged = (supplierId, item) => {
   return (
     item.item_id !== '__NEW__' &&
+    item.selected_maker !== '__NEW__' &&
+    item.selected_item_name !== '__NEW__' &&
     supplierId &&
     item.item_id &&
     item.initial_unit_price !== null &&
@@ -624,14 +838,23 @@ const isPriceChanged = (supplierId, item) => {
   );
 };
 
-// 行操作
-const addSupplierFormItem = () => {
+// 現場＆明細操作
+const addSupplierSite = () => {
+  supplierForm.sites.push(createEmptySite());
+};
+const removeSupplierSite = (siteIdx) => {
+  if (supplierForm.sites.length > 1) supplierForm.sites.splice(siteIdx, 1);
+};
+
+const addSupplierSiteItem = (siteIdx) => {
   const newItem = createEmptyItem();
   newItem.supplier_id = supplierForm.supplier_id;
-  supplierForm.items.push(newItem);
+  supplierForm.sites[siteIdx].items.push(newItem);
 };
-const removeSupplierFormItem = (idx) => {
-  if (supplierForm.items.length > 1) supplierForm.items.splice(idx, 1);
+const removeSupplierSiteItem = (siteIdx, itemIdx) => {
+  if (supplierForm.sites[siteIdx].items.length > 1) {
+    supplierForm.sites[siteIdx].items.splice(itemIdx, 1);
+  }
 };
 
 const addSiteFormItem = () => {
@@ -639,16 +862,8 @@ const addSiteFormItem = () => {
   if (lastIndex >= 0) {
     const last = siteForm.items[lastIndex];
     siteForm.items.push({
-      supplier_id: last.supplier_id,
-      item_id: last.item_id,
-      custom_maker: last.custom_maker,
-      custom_item_name: last.custom_item_name,
-      custom_item_number: last.custom_item_number,
-      quantity: last.quantity,
-      unit_price: last.unit_price,
-      initial_unit_price: last.initial_unit_price,
-      shipping_fee: last.shipping_fee,
-      item_notes: last.item_notes
+      ...createEmptyItem(),
+      supplier_id: last.supplier_id
     });
   } else {
     siteForm.items.push(createEmptyItem());
@@ -658,21 +873,42 @@ const removeSiteFormItem = (idx) => {
   if (siteForm.items.length > 1) siteForm.items.splice(idx, 1);
 };
 
-// 計算関数
+// 合計計算
 const calcTotalAmount = (itemList) => itemList.reduce((s, i) => s + (Number(i.quantity || 0) * Number(i.unit_price || 0)), 0);
 const calcTotalShipping = (itemList) => itemList.reduce((s, i) => s + Number(i.shipping_fee || 0), 0);
 
-// 新規品目・改定単価の先行登録処理
-const processCustomAndPriceUpdates = async (supplierId, itemList, orderDate) => {
+const calcAllSupplierAmount = () => {
+  let total = 0;
+  supplierForm.sites.forEach(site => { total += calcTotalAmount(site.items); });
+  return total;
+};
+const calcAllSupplierShipping = () => {
+  let total = 0;
+  supplierForm.sites.forEach(site => { total += calcTotalShipping(site.items); });
+  return total;
+};
+
+// 新規項目作成＆単価改定先行処理
+const processCustomAndPriceUpdates = async (defaultSupplierId, itemList, orderDate) => {
   for (const item of itemList) {
-    if (item.item_id === '__NEW__') {
+    const targetSupplierId = defaultSupplierId || item.supplier_id;
+    const isNewMaker = item.selected_maker === '__NEW__';
+    const isNewName = item.selected_item_name === '__NEW__';
+    const isNewNumber = item.item_id === '__NEW__';
+
+    // メーカー・品名・型式のいずれかで新規入力が選択されている場合
+    if (isNewMaker || isNewName || isNewNumber) {
+      const finalMaker = isNewMaker ? item.custom_maker : item.selected_maker;
+      const finalItemName = (isNewMaker || isNewName) ? item.custom_item_name : item.selected_item_name;
+      const finalItemNumber = item.custom_item_number;
+
       const resItem = await fetch('/api/items', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
         body: JSON.stringify({
-          maker: item.custom_maker,
-          item_name: item.custom_item_name,
-          item_number: item.custom_item_number,
+          maker: finalMaker,
+          item_name: finalItemName,
+          item_number: finalItemNumber,
           item_type: 'パーツ',
           unit: '個'
         })
@@ -684,7 +920,7 @@ const processCustomAndPriceUpdates = async (supplierId, itemList, orderDate) => 
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
         body: JSON.stringify({
-          supplier_id: supplierId || item.supplier_id,
+          supplier_id: targetSupplierId,
           item_id: createdItem.item_id,
           latest_purchase_price: item.unit_price
         })
@@ -695,13 +931,13 @@ const processCustomAndPriceUpdates = async (supplierId, itemList, orderDate) => 
     }
   }
 
-  const priceUpdates = itemList.filter(item => isPriceChanged(supplierId || item.supplier_id, item));
+  const priceUpdates = itemList.filter(item => isPriceChanged(defaultSupplierId || item.supplier_id, item));
   for (const item of priceUpdates) {
     await fetch('/api/supplier-items/prices', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
       body: JSON.stringify({
-        supplier_id: supplierId || item.supplier_id,
+        supplier_id: defaultSupplierId || item.supplier_id,
         item_id: item.item_id,
         purchase_price: item.unit_price,
         start_date: orderDate
@@ -714,22 +950,25 @@ const processCustomAndPriceUpdates = async (supplierId, itemList, orderDate) => 
 const submitSupplierOrder = async () => {
   isSubmitting.value = true;
   try {
-    await processCustomAndPriceUpdates(supplierForm.supplier_id, supplierForm.items, supplierForm.order_date);
+    const allItems = supplierForm.sites.flatMap(s => s.items);
+    await processCustomAndPriceUpdates(supplierForm.supplier_id, allItems, supplierForm.order_date);
 
     const payload = {
       order_date: supplierForm.order_date,
       supplier_id: supplierForm.supplier_id,
       employee_id: supplierForm.employee_id,
-      site_name: supplierForm.site_name,
-      assigned_employee_id: supplierForm.assigned_employee_id,
       notes: supplierForm.notes,
-      shipping_fee: calcTotalShipping(supplierForm.items),
-      items: supplierForm.items.map(i => ({
-        item_id: i.item_id,
-        quantity: i.quantity,
-        unit_price: i.unit_price,
-        shipping_fee: i.shipping_fee,
-        item_notes: i.item_notes
+      shipping_fee: calcAllSupplierShipping(),
+      sites: supplierForm.sites.map(s => ({
+        site_name: s.site_name,
+        assigned_employee_id: s.assigned_employee_id,
+        items: s.items.map(i => ({
+          item_id: i.item_id,
+          quantity: i.quantity,
+          unit_price: i.unit_price,
+          shipping_fee: i.shipping_fee,
+          item_notes: i.item_notes
+        }))
       }))
     };
 
@@ -740,12 +979,10 @@ const submitSupplierOrder = async () => {
     });
 
     if (res.ok) {
-      alert('発注の登録が完了しました。');
+      alert('三層構造での発注登録が完了しました。');
       supplierForm.supplier_id = '';
-      supplierForm.site_name = '';
-      supplierForm.assigned_employee_id = '';
       supplierForm.notes = '';
-      supplierForm.items = [createEmptyItem()];
+      supplierForm.sites = [createEmptySite()];
       loadMasterData();
     } else {
       alert('発注登録エラー: ' + (await res.text()));
@@ -833,7 +1070,7 @@ const receiveItem = async (orderId, orderItemId) => {
     });
     if (res.ok) {
       alert('入荷処理が完了しました');
-      toggleOrderDetails(orderId); // 再読み込み
+      toggleOrderDetails(orderId);
       fetchOrderHistory();
     } else {
       alert('入荷処理エラー: ' + (await res.text()));
@@ -843,7 +1080,6 @@ const receiveItem = async (orderId, orderItemId) => {
   }
 };
 
-// ステータス表示ヘルパー
 const getStatusText = (status) => {
   switch (status) {
     case 'ORDERED': return '発注済';
@@ -862,10 +1098,7 @@ const getStatusClass = (status) => {
   }
 };
 
-const formatDate = (dateStr) => {
-  if (!dateStr) return '';
-  return dateStr.substring(0, 10);
-};
+const formatDate = (dateStr) => (dateStr ? dateStr.substring(0, 10) : '');
 
 onMounted(() => {
   loadMasterData();
@@ -876,7 +1109,6 @@ onMounted(() => {
 .purchase-manager { display: flex; flex-direction: column; gap: 20px; }
 .description { font-size: 0.88rem; color: #64748b; margin-bottom: 12px; }
 
-/* サブタブ切替ナビ */
 .sub-tabs { display: flex; gap: 8px; border-bottom: 2px solid #cbd5e1; margin-bottom: 10px; }
 .sub-tabs button {
   padding: 8px 16px; border: none; background: #e2e8f0; color: #475569;
@@ -889,20 +1121,12 @@ onMounted(() => {
 .form-row label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; flex: 1; min-width: 180px; }
 .form-row input, .form-row select { padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; }
 .full-width { width: 100%; }
-.table-section { margin-top: 10px; }
+
+.site-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 15px; margin-bottom: 12px; }
+.site-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.site-title { font-weight: bold; color: #3b82f6; font-size: 0.95rem; }
+
 .table-section h4 { font-size: 0.95rem; color: #374151; margin-bottom: 8px; }
-
-/* 3段表示 details スタイル */
-.item-cell { display: flex; flex-direction: column; gap: 4px; }
-.item-details { background: #f8fafc; padding: 6px 8px; border-radius: 4px; border: 1px solid #e2e8f0; font-size: 0.82rem; display: flex; flex-direction: column; gap: 2px; }
-.item-maker { color: #475569; font-size: 0.78rem; font-weight: 500; }
-.item-name { font-weight: 600; color: #1e293b; }
-.item-number { color: #64748b; font-size: 0.78rem; }
-
-/* 手動入力フォームスタイル */
-.custom-item-inputs { background: #fff7ed; border: 1px dashed #f59e0b; padding: 6px 8px; border-radius: 4px; margin-top: 4px; display: flex; flex-direction: column; gap: 4px; }
-.input-tag { font-size: 0.72rem; color: #b45309; font-weight: bold; }
-.custom-item-inputs input { padding: 4px 6px; font-size: 0.82rem; border: 1px solid #fcd34d; border-radius: 3px; }
 
 .option-new { font-weight: bold; color: #2563eb; }
 .price-notice { font-size: 0.72rem; color: #d97706; font-weight: bold; margin-top: 2px; }
@@ -910,13 +1134,13 @@ onMounted(() => {
 .data-table input, .data-table select { width: 100%; padding: 4px 6px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
 .table-actions { margin-top: 8px; }
 .btn-secondary { background: #e5e7eb; color: #374151; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 0.85rem; }
-.btn-secondary:hover { background: #d1d5db; }
+.btn-secondary-sm { background: #64748b; color: white; border: none; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 0.8rem; }
+.btn-danger-sm { background: #ef4444; color: white; border: none; padding: 3px 8px; border-radius: 4px; cursor: pointer; font-size: 0.8rem; }
+
 .summary-footer { display: flex; justify-content: space-between; align-items: center; border-top: 2px solid #e5e7eb; padding-top: 16px; margin-top: 10px; }
 .total-display { display: flex; gap: 20px; font-size: 0.95rem; }
 .grand-total { color: #2563eb; font-size: 1.1rem; }
-.btn-danger:disabled { opacity: 0.5; cursor: not-allowed; }
 
-/* ステータスバッジ */
 .status-badge { padding: 3px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: bold; }
 .status-ordered { background: #dbeafe; color: #1e40af; }
 .status-partial { background: #fef3c7; color: #92400e; }
@@ -926,10 +1150,15 @@ onMounted(() => {
 .badge-warning { color: #b45309; font-weight: bold; font-size: 0.82rem; }
 .details-row { background-color: #f8fafc; }
 .details-container { padding: 12px; }
-.sub-table { margin-top: 8px; background: #ffffff; }
+.site-detail-block { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; }
+.site-detail-header { border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; font-size: 0.9rem; }
+.sub-table { margin-top: 6px; background: #ffffff; }
 .notes-text { font-size: 0.85rem; color: #475569; margin-top: 4px; }
 .btn-sm { padding: 4px 8px; font-size: 0.8rem; border-radius: 4px; }
 .btn-primary.btn-sm { background: #2563eb; color: white; border: none; cursor: pointer; }
+.ml-10 { margin-left: 10px; }
+.mt-4 { margin-top: 4px; }
+.mt-10 { margin-top: 10px; }
 .text-center { text-align: center; }
 .p-20 { padding: 20px; }
 .p-10 { padding: 10px; }

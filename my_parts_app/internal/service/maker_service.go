@@ -5,7 +5,6 @@ import (
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/repository"
 	"my_parts_app/internal/utils"
-	"strings"
 )
 
 type MakerService interface {
@@ -51,7 +50,7 @@ func (s *makerService) GenerateNextMakerID() (string, error) {
 
 func (s *makerService) ValidateAndGetMakerName(rawName string) (string, error) {
 	// 1. 全角スペース変換・前後空白の除去
-	cleaned := strings.TrimSpace(strings.ReplaceAll(rawName, " ", " "))
+	cleaned := utils.NormalizeName(rawName)
 	if cleaned == "" {
 		return "", nil
 	}

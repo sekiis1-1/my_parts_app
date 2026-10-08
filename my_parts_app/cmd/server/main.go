@@ -78,9 +78,10 @@ func main() {
 	// assetHandler := handler.NewAssetHandler(assetService)
 
 	// 発注管理の依存注入 (追加)
-	// poRepo := repository.NewPurchaseOrderRepository(database.DB)
+	poRepo := repository.NewPurchaseOrderRepository(database.DB, supplierRepo)
 	// poService := service.NewPurchaseOrderService(poRepo, stockRepo)
-	// poHandler := handler.NewPurchaseOrderHandler(poService)
+	poService := service.NewPurchaseOrderService(poRepo)
+	poHandler := handler.NewPurchaseOrderHandler(poService)
 
 	csvHandler := handler.NewCsvHandler(
 		categoryService,
@@ -103,8 +104,8 @@ func main() {
 		Maker:    makerHandler,
 		// Stock:     stockHandler,
 		// Asset:         assetHandler,
-		Csv: csvHandler,
-		// PurchaseOrder: poHandler,
+		Csv:           csvHandler,
+		PurchaseOrder: poHandler,
 	}
 	appRouter := router.NewRouter(handlers, my_parts_app.FrontendFS)
 

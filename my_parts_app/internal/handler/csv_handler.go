@@ -551,8 +551,8 @@ func (h *CsvHandler) importItems(rows [][]string) error {
 			return ""
 		}
 
-		itemNameTrimmed := strings.TrimSpace(strings.ReplaceAll(getCol(4), "　", " "))
-		itemNumberTrimmed := strings.TrimSpace(strings.ReplaceAll(getCol(5), "　", " "))
+		itemNameTrimmed := utils.NormalizeText(getCol(4))
+		itemNumberTrimmed := utils.NormalizeText(getCol(5))
 
 		// 品名・型式の両方が空の場合はスキップ
 		if itemNameTrimmed == "" && itemNumberTrimmed == "" {
@@ -815,18 +815,7 @@ func (h *CsvHandler) importItemPrices(rows [][]string) error {
 			purchasePrice = parsedPrice
 		}
 
-		var startDate time.Time
-		if rawDate := getCol(4); rawDate != "" {
-			if t, err := time.Parse("2006-01-02", rawDate); err == nil {
-				startDate = t
-			} else if t, err := time.Parse("2006-01-02 15:04:05", rawDate); err == nil {
-				startDate = t
-			} else {
-				return fmt.Errorf("%d行目: 適用開始日のフォーマットが不正です (YYYY-MM-DD): %s", i+2, rawDate)
-			}
-		} else {
-			startDate = time.Now()
-		}
+		startDate := utils.ParseToDate(getCol(4))
 
 		revisionReason := getCol(5)
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"my_parts_app/internal/model"
+	"my_parts_app/internal/utils"
 	"time"
 
 	"gorm.io/gorm"
@@ -19,11 +20,16 @@ type PurchaseOrderRepository interface {
 }
 
 type purchaseOrderRepository struct {
-	db *gorm.DB
+	db           *gorm.DB
+	supplierRepo SupplierRepository // ★ 追加: supplierRepo を保持
 }
 
-func NewPurchaseOrderRepository(db *gorm.DB) PurchaseOrderRepository {
-	return &purchaseOrderRepository{db: db}
+// ★ コンストラクタで supplierRepo を受け取るように変更
+func NewPurchaseOrderRepository(db *gorm.DB, supplierRepo SupplierRepository) PurchaseOrderRepository {
+	return &purchaseOrderRepository{
+		db:           db,
+		supplierRepo: supplierRepo,
+	}
 }
 
 func (r *purchaseOrderRepository) GetDB() *gorm.DB {
@@ -63,6 +69,10 @@ func (r *purchaseOrderRepository) CreateOrder(tx *gorm.DB, order *model.Purchase
 		}
 		if err := dbTx.Create(&poi).Error; err != nil {
 			return fmt.Errorf("発注明細登録エラー (ItemID: %s): %w", item.ItemID, err)
+		}
+		// 単価および単価履歴の自動更新処理を呼び出す
+		if err := r.updateItemPrice(dbTx, order.SupplierID, item.ItemID, item.UnitPrice, order.OrderDate); err != nil {
+			return fmt.Errorf("単価更新エラー (ItemID: %s): %w", item.ItemID, err)
 		}
 	}
 
@@ -152,4 +162,22 @@ func (r *purchaseOrderRepository) UpdateOrderStatus(tx *gorm.DB, orderID int, st
 			"status":     status,
 			"updated_at": time.Now(),
 		}).Error
+}
+
+// 発注時に item_prices（単価履歴）のデータのみ更新・保存します
+func (r *purchaseOrderRepository) updateItemPrice(tx *gorm.DB, supplierID, itemID interface{}, price float64, orderDate interface{}) error {
+	if price <= 0 {
+		return nil
+	}
+
+	itemPrice := &model.ItemPrice{
+		SupplierID:     fmt.Sprintf("%v", supplierID),
+		ItemID:         fmt.Sprintf("%v", itemID),
+		PurchasePrice:  price,
+		StartDate:      utils.ParseToDate(orderDate),
+		RevisionReason: "最新仕入価格",
+	}
+
+	// 共通化した AddItemPrice に処理を委譲
+	return r.supplierRepo.AddItemPrice(tx, itemPrice)
 }

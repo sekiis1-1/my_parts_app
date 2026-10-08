@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"errors"
 	"my_parts_app/internal/model"
 	"time"
 
@@ -15,7 +16,7 @@ type SupplierRepository interface {
 	UpsertSupplierItem(si *model.SupplierItem) error
 	GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error)
 	GetSupplierItemsByItemID(itemID string) ([]model.SupplierItem, error)
-	AddItemPrice(ip *model.ItemPrice) error
+	AddItemPrice(tx *gorm.DB, ip *model.ItemPrice) error
 	GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error)
 
 	GetAllSupplierItems() ([]model.SupplierItem, error)
@@ -102,11 +103,38 @@ func (r *supplierRepository) GetSupplierItemsByItemID(itemID string) ([]model.Su
 	return list, err
 }
 
-func (r *supplierRepository) AddItemPrice(ip *model.ItemPrice) error {
+func (r *supplierRepository) AddItemPrice(tx *gorm.DB, ip *model.ItemPrice) error {
+	// トランザクションが渡されていなければ通常の db を使用
+	dbTx := tx
+	if dbTx == nil {
+		dbTx = r.db
+	}
+
 	if ip.StartDate.IsZero() {
 		ip.StartDate = time.Now()
 	}
-	return r.db.Create(ip).Error
+
+	// 1. 3条件（仕入先・品目・単価）一致レコードの検索
+	var existing model.ItemPrice
+	err := dbTx.Where("supplier_id = ? AND item_id = ? AND purchase_price = ?", ip.SupplierID, ip.ItemID, ip.PurchasePrice).
+		First(&existing).Error
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		// 2. 存在しない場合は新規作成
+		return dbTx.Create(ip).Error
+	} else if err != nil {
+		return err
+	}
+
+	// 3. 存在する場合は start_date と revision_reason を更新
+	updates := map[string]interface{}{
+		"start_date": ip.StartDate,
+	}
+	if ip.RevisionReason != "" {
+		updates["revision_reason"] = ip.RevisionReason
+	}
+
+	return dbTx.Model(&existing).Updates(updates).Error
 }
 
 func (r *supplierRepository) GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error) {

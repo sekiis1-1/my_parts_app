@@ -5,7 +5,6 @@ import (
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/repository"
 	"my_parts_app/internal/utils"
-	"strings"
 	"time"
 )
 
@@ -69,7 +68,7 @@ func (s *supplierService) UpsertSupplierItem(si *model.SupplierItem) error {
 			StartDate:      time.Now(),
 			RevisionReason: "取扱品目追加時設定",
 		}
-		return s.repo.AddItemPrice(priceRecord)
+		return s.repo.AddItemPrice(nil, priceRecord)
 	}
 
 	return nil
@@ -83,7 +82,7 @@ func (s *supplierService) AddItemPrice(ip *model.ItemPrice) error {
 	if ip.PurchasePrice < 0 {
 		return fmt.Errorf("仕入単価は0以上を指定してください")
 	}
-	return s.repo.AddItemPrice(ip)
+	return s.repo.AddItemPrice(nil, ip)
 }
 
 func (s *supplierService) GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error) {
@@ -117,7 +116,7 @@ func (s *supplierService) GetAllItemPrices() ([]model.ItemPrice, error) {
 
 func (s *supplierService) ValidateAndGetSupplierID(supplierName string) (string, error) {
 	// 1. 全仕入先から名称一致を検証
-	cleaned := strings.TrimSpace(strings.ReplaceAll(supplierName, " ", " "))
+	cleaned := utils.NormalizeName(supplierName)
 	if cleaned == "" {
 		return "SUP-001", nil
 	}

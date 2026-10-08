@@ -40,6 +40,35 @@ func NormalizeSymbols(symbol string) string {
 	return strings.TrimSpace(r.Replace(symbol))
 }
 
+// 全角英数字（０-９, Ａ-Ｚ, ａ-ｚ）および全角ハイフン・記号を半角に変換
+func ToHalfWidth(s string) string {
+	var result strings.Builder
+	result.Grow(len(s))
+
+	for _, r := range s {
+		// 全角数字 (０-９) -> 半角数字 (0-9)
+		// 全角大文字 (Ａ-Ｚ) -> 半角大文字 (A-Z)
+		// 全角小文字 (ａ-ｚ) -> 半角小文字 (a-z)
+		if r >= 0xFF10 && r <= 0xFF5A {
+			result.WriteRune(r - 0xFEE0)
+		} else if r == '－' || r == '―' || r == '‐' || r == 'ー' {
+			// ハイフン類の半角化（型式などで頻出）
+			result.WriteRune('-')
+		} else {
+			result.WriteRune(r)
+		}
+	}
+	return result.String()
+}
+
+// 記号標準化＋英数字半角化をまとめて行いたい場合の複合関数
+func NormalizeText(s string) string {
+	// 1. 記号・スペースの標準化
+	cleaned := NormalizeSymbols(s)
+	// 2. 全角英数字の半角化
+	return ToHalfWidth(cleaned)
+}
+
 // 記号やカンマを含む金額文字列を float64 に変換
 func ParseCurrencyString(val string) (float64, error) {
 	r := strings.NewReplacer(
@@ -111,4 +140,20 @@ func ParseFlexibleDate(rawDate string) (time.Time, error) {
 	}
 
 	return time.Time{}, fmt.Errorf("日付の解読に失敗しました: %s", rawDate)
+}
+
+// time.Time 型、文字列（YYYY-MM-DD / RFC3339）、その他の型を受け取り、
+// 時分秒を切り落とした time.Time (00:00:00) に整形して返します。
+func ParseToDate(val interface{}) time.Time {
+	switch v := val.(type) {
+	case time.Time:
+		return time.Date(v.Year(), v.Month(), v.Day(), 0, 0, 0, 0, time.Local)
+	case string:
+		if t, err := ParseFlexibleDate(v); err == nil && !t.IsZero() {
+			return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.Local)
+		}
+	}
+	// 解釈できない場合や空文字の場合は現在日付の0:00を返す
+	now := time.Now()
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 }

@@ -1,6 +1,10 @@
 package model
 
-import "time"
+import (
+	"encoding/json"
+	"my_parts_app/internal/utils"
+	"time"
+)
 
 type Supplier struct {
 	SupplierID    string `gorm:"primaryKey;column:supplier_id" json:"supplier_id"` // 仕入先ID
@@ -29,4 +33,25 @@ type ItemPrice struct {
 	PurchasePrice  float64   `gorm:"column:purchase_price" json:"purchase_price"`              // 仕入単価
 	StartDate      time.Time `gorm:"column:start_date" json:"start_date"`                      // 適用開始日
 	RevisionReason string    `gorm:"column:revision_reason" json:"revision_reason,omitempty"`  // 原材料高騰等の理由
+	CreatedAt      time.Time `gorm:"column:created_at;autoCreateTime" json:"created_at"`       // ★ 登録日時 (自動設定)
+	UpdatedAt      time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updated_at"`       // ★ 更新日時 (自動設定)
+}
+
+// JSONデコード時に自動的に呼び出されるカスタムパース処理
+func (ip *ItemPrice) UnmarshalJSON(data []byte) error {
+	type Alias ItemPrice
+	aux := &struct {
+		StartDate interface{} `json:"start_date"`
+		*Alias
+	}{
+		Alias: (*Alias)(ip),
+	}
+
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+
+	// utils.ParseToDate を使って string や RFC3339 形式等を time.Time へ安全に変換
+	ip.StartDate = utils.ParseToDate(aux.StartDate)
+	return nil
 }

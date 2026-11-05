@@ -752,7 +752,32 @@ const onSiteFormSupplierChange = (item) => {
   item.initial_unit_price = null;
 };
 
-// 選択された品番に紐づく仕入単価 (item_prices.purchase_price) を自動代入する関数
+// 単価履歴の中から適用開始日・ID・更新日時が最も新しいレコードを抽出するソートヘルパー関数
+const sortPricesByLatest = (priceList) => {
+  return priceList.sort((a, b) => {
+    const dateA = new Date(a.start_date || a.StartDate || 0).getTime();
+    const dateB = new Date(b.start_date || b.StartDate || 0).getTime();
+
+    // 1. 適用開始日 (start_date) の降順比較
+    if (dateB !== dateA) {
+      return dateB - dateA;
+    }
+
+    // 2. start_date が同日の場合、price_id の降順比較 (IDが大きい=後から登録された)
+    const idA = Number(a.price_id || a.PriceID || 0);
+    const idB = Number(b.price_id || b.PriceID || 0);
+    if (idB !== idA) {
+      return idB - idA;
+    }
+
+    // 3. 作成・更新日時の降順比較
+    const timeA = new Date(a.updated_at || a.created_at || 0).getTime();
+    const timeB = new Date(b.updated_at || b.created_at || 0).getTime();
+    return timeB - timeA;
+  });
+};
+
+// 選択された品番に紐づく仕入単価 (item_prices.purchase_price) を自動代入する非同期関数
 const setPriceForSelectedItem = async (supplierId, item) => {
   if (!item.item_id || item.item_id === '__NEW__') {
     item.unit_price = 0;
@@ -765,28 +790,30 @@ const setPriceForSelectedItem = async (supplierId, item) => {
 
   let foundPrice = 0;
 
-  // ヘルパー: メモリ配列から適用開始日が最も新しい単価を取得
-  const findFromMemory = (sId, iId) => {
-    if (!itemPrices.value || itemPrices.value.length === 0) return 0;
+  // 【Step 1】 item_prices (単価履歴データ) から指定仕入先 ＋ 品目IDで検索
+  if (supplierIdStr && itemPrices.value.length > 0) {
     const matched = itemPrices.value.filter(
-      p => (sId ? String(p.supplier_id || p.SupplierID) === sId : true) && String(p.item_id || p.ItemID) === iId
+      p => String(p.supplier_id || p.SupplierID) === supplierIdStr && 
+           String(p.item_id || p.ItemID) === itemIdStr
     );
     if (matched.length > 0) {
-      matched.sort((a, b) => new Date(b.start_date || b.StartDate || 0) - new Date(a.start_date || a.StartDate || 0));
-      return Number(matched[0].purchase_price ?? matched[0].PurchasePrice ?? 0);
+      sortPricesByLatest(matched);
+      foundPrice = Number(matched[0].purchase_price ?? matched[0].PurchasePrice ?? 0);
     }
-    return 0;
-  };
-
-  // Step 1: 指定仕入先 + 品目IDでメモリ検索
-  foundPrice = findFromMemory(supplierIdStr, itemIdStr);
-
-  // Step 2: 他仕入先の同一品目でメモリ検索
-  if (foundPrice === 0) {
-    foundPrice = findFromMemory('', itemIdStr);
   }
 
-  // Step 3: supplierItems マスタから補完検索
+  // 【Step 2】 指定仕入先で単価履歴がない場合、他仕入先の item_prices から検索
+  if (foundPrice === 0 && itemPrices.value.length > 0) {
+    const anyMatched = itemPrices.value.filter(
+      p => String(p.item_id || p.ItemID) === itemIdStr
+    );
+    if (anyMatched.length > 0) {
+      sortPricesByLatest(anyMatched);
+      foundPrice = Number(anyMatched[0].purchase_price ?? anyMatched[0].PurchasePrice ?? 0);
+    }
+  }
+
+  // 【Step 3】 item_prices に登録がない場合、supplier_items (取扱マスタ) から補完
   if (foundPrice === 0 && supplierIdStr && supplierItems.value.length > 0) {
     const target = supplierItems.value.find(
       si => String(si.supplier_id) === supplierIdStr && String(si.item_id) === itemIdStr
@@ -796,14 +823,14 @@ const setPriceForSelectedItem = async (supplierId, item) => {
     }
   }
 
-  // Step 4: メモリにない場合、APIからピンポイントで最新単価を直接取得（安全柵）
+  // 【Step 4】 メモリにない場合、APIからピンポイントで最新単価を直接取得 (フォールバック)
   if (foundPrice === 0 && supplierIdStr) {
     try {
       const res = await fetch(`/api/supplier-items/prices?supplier_id=${supplierIdStr}&item_id=${itemIdStr}`);
       if (res.ok) {
         const prices = await res.json();
         if (prices && prices.length > 0) {
-          prices.sort((a, b) => new Date(b.start_date || b.StartDate || 0) - new Date(a.start_date || a.StartDate || 0));
+          sortPricesByLatest(prices);
           foundPrice = Number(prices[0].purchase_price ?? prices[0].PurchasePrice ?? 0);
         }
       }
@@ -812,6 +839,7 @@ const setPriceForSelectedItem = async (supplierId, item) => {
     }
   }
 
+  // 単価入力欄および改定判定用の初期値にセット
   item.unit_price = foundPrice;
   item.initial_unit_price = foundPrice;
 };

@@ -17,4 +17,7 @@ type Item struct {
 	IsAssetManaged        bool       `gorm:"column:is_asset_managed" json:"is_asset_managed"`                           // 0:対象外, 1:個体管理対象
 	CreatedAt             time.Time  `gorm:"column:created_at;autoCreateTime" json:"created_at"`                        // 作成日時
 	UpdatedAt             time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updated_at"`                        // 更新日時
+
+	// ★ 追加: 小分類名 (JOIN取得用)
+	SmallCategoryName string `gorm:"column:small_category_name;<-:false" json:"small_category_name,omitempty"`
 }

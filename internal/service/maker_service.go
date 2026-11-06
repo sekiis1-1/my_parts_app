@@ -50,13 +50,13 @@ func (s *makerService) GenerateNextMakerID() (string, error) {
 
 func (s *makerService) ValidateAndGetMakerName(rawName string) (string, error) {
 	// 1. 全角スペース変換・前後空白の除去
-	cleaned := utils.NormalizeName(rawName)
+	cleaned := utils.NormalizeCompanyName(rawName)
 	if cleaned == "" {
 		return "", nil
 	}
 
 	// 2. 名称一致を検証
-	targetNormalized := utils.NormalizeName(cleaned)
+	targetNormalized := utils.NormalizeCompanyName(cleaned)
 
 	makers, err := s.repo.GetAllMakers()
 	if err != nil {
@@ -65,7 +65,7 @@ func (s *makerService) ValidateAndGetMakerName(rawName string) (string, error) {
 
 	// 3. 一致するメーカーが存在する場合は、マスタ上の正式な maker_name を返却 (法人名の正規化は必要)
 	for _, m := range makers {
-		if utils.NormalizeName(m.MakerName) == targetNormalized {
+		if utils.NormalizeCompanyName(m.MakerName) == targetNormalized {
 			return m.MakerName, nil
 		}
 	}

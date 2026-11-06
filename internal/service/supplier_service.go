@@ -116,12 +116,12 @@ func (s *supplierService) GetAllItemPrices() ([]model.ItemPrice, error) {
 
 func (s *supplierService) ValidateAndGetSupplierID(supplierName string) (string, error) {
 	// 1. 全仕入先から名称一致を検証
-	cleaned := utils.NormalizeName(supplierName)
+	cleaned := utils.NormalizeCompanyName(supplierName)
 	if cleaned == "" {
 		return "SUP-001", nil
 	}
 
-	targetNormalized := utils.NormalizeName(cleaned)
+	targetNormalized := utils.NormalizeCompanyName(cleaned)
 
 	suppliers, err := s.repo.GetAllSuppliers()
 	if err != nil {
@@ -129,7 +129,7 @@ func (s *supplierService) ValidateAndGetSupplierID(supplierName string) (string,
 	}
 
 	for _, sup := range suppliers {
-		if utils.NormalizeName(sup.SupplierName) == targetNormalized {
+		if utils.NormalizeCompanyName(sup.SupplierName) == targetNormalized {
 			return sup.SupplierID, nil
 		}
 	}

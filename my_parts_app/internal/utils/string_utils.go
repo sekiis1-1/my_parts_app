@@ -7,22 +7,66 @@ import (
 	"time"
 )
 
-// 比較・照合用に法人格表記やスペースを除去・標準化
-func NormalizeName(name string) string {
-	r := strings.NewReplacer(
-		"株式会社", "",
-		"（株）", "",
-		"(株)", "",
-		"有限会社", "",
-		"（有）", "",
-		"(有)", "",
-		"合同会社", "",
-		"（合）", "",
-		"(合)", "",
-		"　", "",
-		" ", "",
-	)
-	return strings.ToLower(r.Replace(name))
+// ==========================================
+// 判定・ヘルパー部品（条件の定義）
+// ==========================================
+
+// 半角英数字（A-Z, a-z, 0-9）であるかを判定
+func isHalfWidthAlphanumeric(r rune) bool {
+	return (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')
+}
+
+// 各種ハイフン・長音類（全角・半角ハイフン、長音など）であるかを判定
+func isHyphenOrLongVowel(r rune) bool {
+	return r == '－' || r == '―' || r == '‐' || r == 'ー'
+}
+
+// ==========================================
+// 汎用的な変換骨子（ボイラープレートの抽象化）
+// ==========================================
+
+// 1. 【骨子A：単純1文字変換】文字列の各文字を1文字ずつ変換して組み立てる汎用関数
+func mapRunes(s string, transform func(r rune) rune) string {
+	var result strings.Builder
+	result.Grow(len(s))
+	for _, r := range s {
+		result.WriteRune(transform(r))
+	}
+	return result.String()
+}
+
+// 2. 【骨子B：文脈依存変換】直前の文字などのコンテキストを考慮して変換する汎用関数
+func mapRunesWithContext(s string, shouldTransform func(current, prev rune) bool, replacement rune) string {
+	var result strings.Builder
+	result.Grow(len(s))
+
+	runes := []rune(s)
+	for i, r := range runes {
+		// 文頭（i == 0）ではなく、変換条件に合致する場合
+		if i > 0 && shouldTransform(r, runes[i-1]) {
+			result.WriteRune(replacement)
+		} else {
+			result.WriteRune(r)
+		}
+	}
+	return result.String()
+}
+
+// --- 英数字の半角化（骨子Aを利用） ---
+func ToHalfWidthAlphanumeric(s string) string {
+	return mapRunes(s, func(r rune) rune {
+		if r >= 0xFF10 && r <= 0xFF5A {
+			return r - 0xFEE0
+		}
+		return r
+	})
+}
+
+// --- 一般的なテキスト用ハイフン正規化（骨子Bを利用：条件なしで常に置換） ---
+func NormalizeHyphens(s string) string {
+	return mapRunesWithContext(s, func(current, prev rune) bool {
+		return isHyphenOrLongVowel(current)
+	}, '-')
 }
 
 // 文字列内の全角記号、スペースを対応する半角記号に標準化
@@ -40,45 +84,53 @@ func NormalizeSymbols(symbol string) string {
 	return strings.TrimSpace(r.Replace(symbol))
 }
 
-// 全角英数字（０-９, Ａ-Ｚ, ａ-ｚ）および全角ハイフン・記号を半角に変換
-func ToHalfWidth(s string) string {
-	var result strings.Builder
-	result.Grow(len(s))
-
-	for _, r := range s {
-		// 全角数字 (０-９) -> 半角数字 (0-9)
-		// 全角大文字 (Ａ-Ｚ) -> 半角大文字 (A-Z)
-		// 全角小文字 (ａ-ｚ) -> 半角小文字 (a-z)
-		if r >= 0xFF10 && r <= 0xFF5A {
-			result.WriteRune(r - 0xFEE0)
-		} else if r == '－' || r == '―' || r == '‐' || r == 'ー' {
-			// ハイフン類の半角化（型式などで頻出）
-			result.WriteRune('-')
-		} else {
-			result.WriteRune(r)
-		}
-	}
-	return result.String()
-}
-
 // 記号標準化＋英数字半角化をまとめて行いたい場合の複合関数
 func NormalizeText(s string) string {
 	// 1. 記号・スペースの標準化
 	cleaned := NormalizeSymbols(s)
-	// 2. 全角英数字の半角化
-	return ToHalfWidth(cleaned)
+	// 2. 英数字を半角化し、ハイフン・長音類も半角に統一
+	return NormalizeHyphens(ToHalfWidthAlphanumeric(cleaned))
 }
 
-// 記号やカンマを含む金額文字列を float64 に変換
+// 品名専用の正規化関数（英数字は半角化しつつ、直前が半角英数字の場合のみハイフンを半角化）
+func NormalizeItemName(str string) string {
+	cleaned := NormalizeSymbols(str)
+	halfAlpha := ToHalfWidthAlphanumeric(cleaned)
+
+	return mapRunesWithContext(halfAlpha, func(current, prev rune) bool {
+		return isHyphenOrLongVowel(current) && isHalfWidthAlphanumeric(prev)
+	}, '-')
+}
+
+// 削除したいキーワードのスライスから、高速な strings.NewReplacer を動的に生成するヘルパー
+func createEmptyReplacer(keywords []string) *strings.Replacer {
+	args := make([]string, len(keywords)*2)
+	for i, kw := range keywords {
+		args[i*2] = kw   // 検索対象
+		args[i*2+1] = "" // 置き換え文字（空文字）
+	}
+	return strings.NewReplacer(args...)
+}
+
+// 法人格表記の正規化
+func NormalizeCompanyName(name string) string {
+	companyKeywords := []string{
+		"株式会社", "（株）", "(株)",
+		"有限会社", "（有）", "(有)",
+		"合同会社", "（合）", "(合)",
+		"　", " ",
+	}
+	// Replacerを一発生成して適用
+	r := createEmptyReplacer(companyKeywords)
+	return strings.ToLower(r.Replace(name))
+}
+
+// 金額文字列のクレンジング
 func ParseCurrencyString(val string) (float64, error) {
-	r := strings.NewReplacer(
-		"¥", "",
-		"￥", "",
-		",", "",
-		" ", "",
-		"　", "",
-		"\t", "",
-	)
+	currencyKeywords := []string{
+		"¥", "￥", ",", "　", " ", "\t",
+	}
+	r := createEmptyReplacer(currencyKeywords)
 	cleaned := strings.TrimSpace(r.Replace(val))
 
 	if cleaned == "" {
@@ -87,6 +139,10 @@ func ParseCurrencyString(val string) (float64, error) {
 
 	return strconv.ParseFloat(cleaned, 64)
 }
+
+// ==========================================
+// 日付関連の関数
+// ==========================================
 
 // 標準日付（西暦）/ 和暦（R8.9.1, H30.5.1等）/ スラッシュ区切り対応
 func ParseFlexibleDate(rawDate string) (time.Time, error) {

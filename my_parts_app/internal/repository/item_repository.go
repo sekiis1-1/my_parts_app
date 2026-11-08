@@ -47,13 +47,20 @@ func (r *itemRepository) UpsertItem(item *model.Item) error {
 
 func (r *itemRepository) GetAllItems() ([]model.Item, error) {
 	var list []model.Item
-	err := r.db.Order("item_id ASC").Find(&list).Error
+	err := r.db.Table("items i").
+		Select("i.*, sc.small_category_name AS small_category_name").
+		Joins("LEFT JOIN small_categories sc ON i.small_category_id = sc.small_category_id").
+		Order("i.item_id ASC").
+		Scan(&list).Error
 	return list, err
 }
 
 func (r *itemRepository) GetItemByID(id string) (*model.Item, error) {
 	var i model.Item
-	err := r.db.Where("item_id = ?", id).Take(&i).Error
+	err := r.db.Table("items i").
+		Select("i.*, sc.small_category_name AS small_category_name").
+		Joins("LEFT JOIN small_categories sc ON i.small_category_id = sc.small_category_id").
+		Where("i.item_id = ?", id).Take(&i).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}

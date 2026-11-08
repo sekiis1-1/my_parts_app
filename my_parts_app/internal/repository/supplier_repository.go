@@ -15,7 +15,7 @@ type SupplierRepository interface {
 	UpsertSupplierItem(si *model.SupplierItem) error
 	GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error)
 	GetSupplierItemsByItemID(itemID string) ([]model.SupplierItem, error)
-	AddItemPrice(ip *model.ItemPrice) error
+	AddItemPrice(tx *gorm.DB, ip *model.ItemPrice) error
 	GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error)
 
 	GetAllSupplierItems() ([]model.SupplierItem, error)
@@ -50,13 +50,16 @@ func (r *supplierRepository) UpsertSupplierItem(si *model.SupplierItem) error {
 	}).Create(si).Error
 }
 
+// start_date が同日の場合でも price_id が最大のものを一意に特定するサブクエリ
 const subqueryLatestPrice = `(
 	SELECT supplier_id, item_id, purchase_price
 	FROM item_prices ip1
-	WHERE start_date = (
-		SELECT MAX(start_date)
+	WHERE price_id = (
+		SELECT ip2.price_id
 		FROM item_prices ip2
 		WHERE ip2.supplier_id = ip1.supplier_id AND ip2.item_id = ip1.item_id
+		ORDER BY ip2.start_date DESC, ip2.price_id DESC
+		LIMIT 1
 	)
 ) ip`
 
@@ -102,11 +105,45 @@ func (r *supplierRepository) GetSupplierItemsByItemID(itemID string) ([]model.Su
 	return list, err
 }
 
-func (r *supplierRepository) AddItemPrice(ip *model.ItemPrice) error {
+func (r *supplierRepository) AddItemPrice(tx *gorm.DB, ip *model.ItemPrice) error {
+	// トランザクションが渡されていなければ通常の db を使用
+	dbTx := tx
+	if dbTx == nil {
+		dbTx = r.db
+	}
+
 	if ip.StartDate.IsZero() {
 		ip.StartDate = time.Now()
 	}
-	return r.db.Create(ip).Error
+
+	if ip.RevisionReason == "" {
+		ip.RevisionReason = "最新仕入価格"
+	}
+
+	// 1. 該当する仕入先・品目の「直近（最新）のレコード」を1件取得する
+	var latest model.ItemPrice
+	err := dbTx.Where("supplier_id = ? AND item_id = ?", ip.SupplierID, ip.ItemID).
+		Order("start_date DESC, price_id DESC").
+		First(&latest).Error
+
+	// 2. 直近のレコードが存在し、かつ「今回の価格が直近の価格と全く同じ」場合
+	if err == nil && latest.PurchasePrice == ip.PurchasePrice {
+		// 新規作成はせず、既存の最新レコードの updated_at（および必要なら理由）を更新する
+		updates := map[string]interface{}{}
+		if ip.RevisionReason != "" {
+			updates["revision_reason"] = ip.RevisionReason
+		}
+
+		// 該当レコードを更新 (GORMの autoUpdateTime により updated_at も自動で現在日時に更新されます)
+		if len(updates) > 0 {
+			return dbTx.Model(&latest).Updates(updates).Error
+		}
+		// 更新する項目が特にない場合でも、updated_at だけ強制的に更新したい場合は以下のように記述できます
+		return dbTx.Model(&latest).Update("updated_at", time.Now()).Error
+	}
+
+	// 3. 履歴がまだない、または価格が前回から変更（値上げ・値下げ）された場合は新規作成
+	return dbTx.Create(ip).Error
 }
 
 func (r *supplierRepository) GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error) {

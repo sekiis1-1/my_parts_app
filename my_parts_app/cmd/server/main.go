@@ -31,9 +31,6 @@ func main() {
 		log.Fatalf("ログ初期化エラー: %v", err)
 	}
 
-	log.Println("[INFO] データベースログ記録を開始しました")
-
-	// 2. DB初期化
 	if err := database.InitDB(cfg.DBPath); err != nil {
 		log.Fatalf("DB初期化エラー: %v", err)
 	}
@@ -60,46 +57,53 @@ func main() {
 	supplierService := service.NewSupplierService(supplierRepo)
 	supplierHandler := handler.NewSupplierHandler(supplierService)
 
-	warehouseRepo := repository.NewWarehouseRepository(database.DB)
-	warehouseService := service.NewWarehouseService(warehouseRepo)
-	warehouseHandler := handler.NewWarehouseHandler(warehouseService)
+	// warehouseRepo := repository.NewWarehouseRepository(database.DB)
+	// warehouseService := service.NewWarehouseService(warehouseRepo)
+	// warehouseHandler := handler.NewWarehouseHandler(warehouseService)
 
 	employeeRepo := repository.NewEmployeeRepository(database.DB)
 	employeeService := service.NewEmployeeService(employeeRepo)
 	employeeHandler := handler.NewEmployeeHandler(employeeService)
 
-	stockRepo := repository.NewStockRepository(database.DB)
-	stockService := service.NewStockService(stockRepo)
-	stockHandler := handler.NewStockHandler(stockService)
+	makerRepo := repository.NewMakerRepository(database.DB)
+	makerService := service.NewMakerService(makerRepo)
+	makerHandler := handler.NewMakerHandler(makerService)
 
-	assetRepo := repository.NewAssetRepository(database.DB)
-	assetService := service.NewAssetService(assetRepo)
-	assetHandler := handler.NewAssetHandler(assetService)
+	// stockRepo := repository.NewStockRepository(database.DB)
+	// stockService := service.NewStockService(stockRepo)
+	// stockHandler := handler.NewStockHandler(stockService)
+
+	// assetRepo := repository.NewAssetRepository(database.DB)
+	// assetService := service.NewAssetService(assetRepo)
+	// assetHandler := handler.NewAssetHandler(assetService)
 
 	// 発注管理の依存注入 (追加)
-	poRepo := repository.NewPurchaseOrderRepository(database.DB)
-	poService := service.NewPurchaseOrderService(poRepo, stockRepo)
+	poRepo := repository.NewPurchaseOrderRepository(database.DB, supplierRepo)
+	// poService := service.NewPurchaseOrderService(poRepo, stockRepo)
+	poService := service.NewPurchaseOrderService(poRepo)
 	poHandler := handler.NewPurchaseOrderHandler(poService)
 
 	csvHandler := handler.NewCsvHandler(
 		categoryService,
 		supplierService,
-		warehouseService,
+		// warehouseService,
 		employeeService,
 		itemService,
-		stockService,
-		assetService,
+		// stockService,
+		// assetService,
+		makerService,
 	)
 
 	// 5. ルーター構築
 	handlers := router.Handlers{
-		Category:      categoryHandler,
-		Item:          itemHandler,
-		Supplier:      supplierHandler,
-		Warehouse:     warehouseHandler,
-		Employee:      employeeHandler,
-		Stock:         stockHandler,
-		Asset:         assetHandler,
+		Category: categoryHandler,
+		Item:     itemHandler,
+		Supplier: supplierHandler,
+		// Warehouse: warehouseHandler,
+		Employee: employeeHandler,
+		Maker:    makerHandler,
+		// Stock:     stockHandler,
+		// Asset:         assetHandler,
 		Csv:           csvHandler,
 		PurchaseOrder: poHandler,
 	}

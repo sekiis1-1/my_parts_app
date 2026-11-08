@@ -11,13 +11,14 @@ import (
 )
 
 type Handlers struct {
-	Category      *handler.CategoryHandler
-	Item          *handler.ItemHandler
-	Supplier      *handler.SupplierHandler
-	Warehouse     *handler.WarehouseHandler
-	Employee      *handler.EmployeeHandler
-	Stock         *handler.StockHandler
-	Asset         *handler.AssetHandler
+	Category *handler.CategoryHandler
+	Item     *handler.ItemHandler
+	Supplier *handler.SupplierHandler
+	// Warehouse     *handler.WarehouseHandler
+	Employee *handler.EmployeeHandler
+	Maker    *handler.MakerHandler
+	// Stock         *handler.StockHandler
+	// Asset         *handler.AssetHandler
 	Csv           *handler.CsvHandler
 	PurchaseOrder *handler.PurchaseOrderHandler
 }
@@ -40,33 +41,42 @@ func NewRouter(h Handlers, frontendFS fs.FS) *http.ServeMux {
 	mux.HandleFunc("/api/supplier-items", h.Supplier.HandleSupplierItems)
 	mux.HandleFunc("/api/supplier-items/prices", h.Supplier.HandlePriceHistory)
 
-	// 4. 倉庫・従業員マスタ
-	mux.HandleFunc("/api/warehouses", h.Warehouse.HandleWarehouses)
+	// 4. 倉庫・従業員・メーカーマスタ
+	// if h.Warehouse != nil {
+	// 	mux.HandleFunc("/api/warehouses", h.Warehouse.HandleWarehouses)
+	// }
 	mux.HandleFunc("/api/employees", h.Employee.HandleEmployees)
+	mux.HandleFunc("/api/makers", h.Maker.HandleMakers) // ★追加: メーカー一覧/登録API
 
-	// 5. 在庫管理
-	mux.HandleFunc("/api/stock", h.Stock.HandleStock)
-	mux.HandleFunc("/api/stock/transactions", h.Stock.HandleTransactions)
+	// // 5. 在庫管理（コメントアウト解除時用）
+	// if h.Stock != nil {
+	// 	mux.HandleFunc("/api/stock", h.Stock.HandleStock)
+	// 	mux.HandleFunc("/api/stock/transactions", h.Stock.HandleTransactions)
+	// }
 
-	// 6. 社内資産管理
-	mux.HandleFunc("/api/assets", h.Asset.HandleAssets)
-	mux.HandleFunc("/api/assets/register", h.Asset.HandleRegister)
-	mux.HandleFunc("/api/assets/assign", h.Asset.HandleAssign)
-	mux.HandleFunc("/api/assets/return", h.Asset.HandleReturn)
-	mux.HandleFunc("/api/assets/employee", h.Asset.HandleEmployeeAssets)
+	// 6. 社内資産管理（コメントアウト解除時用）
+	// if h.Asset != nil {
+	// 	mux.HandleFunc("/api/assets", h.Asset.HandleAssets)
+	// 	mux.HandleFunc("/api/assets/register", h.Asset.HandleRegister)
+	// 	mux.HandleFunc("/api/assets/assign", h.Asset.HandleAssign)
+	// 	mux.HandleFunc("/api/assets/return", h.Asset.HandleReturn)
+	// 	mux.HandleFunc("/api/assets/employee", h.Asset.HandleEmployeeAssets)
+	// }
 
 	// 7. 発注・入荷管理
-	mux.HandleFunc("/api/purchase-orders/bulk", h.PurchaseOrder.CreateBulkOrders) // ★一括発注ルートを追加
-	mux.HandleFunc("/api/purchase-orders", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
-			h.PurchaseOrder.CreateOrder(w, r)
-		} else if r.Method == http.MethodGet {
-			h.PurchaseOrder.GetAllOrders(w, r)
-		} else {
-			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
-		}
-	})
-	mux.HandleFunc("/api/purchase-orders/", h.PurchaseOrder.HandleOrderByID)
+	if h.PurchaseOrder != nil {
+		mux.HandleFunc("/api/purchase-orders", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				h.PurchaseOrder.CreateOrder(w, r)
+			} else if r.Method == http.MethodGet {
+				h.PurchaseOrder.GetAllOrders(w, r)
+			} else {
+				http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+			}
+		})
+		mux.HandleFunc("/api/purchase-orders/bulk", h.PurchaseOrder.CreateBulkOrders)
+		mux.HandleFunc("/api/purchase-orders/", h.PurchaseOrder.HandleOrderByID)
+	}
 
 	// 8. CSV管理
 	mux.HandleFunc("/api/csv/export", h.Csv.HandleExport)

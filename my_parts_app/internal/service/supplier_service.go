@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/repository"
+	"my_parts_app/internal/utils"
 	"time"
 )
 
@@ -21,6 +22,8 @@ type SupplierService interface {
 
 	GetAllSupplierItems() ([]model.SupplierItem, error)
 	GetAllItemPrices() ([]model.ItemPrice, error)
+
+	ValidateAndGetSupplierID(supplierName string) (string, error)
 }
 
 type supplierService struct {
@@ -65,7 +68,7 @@ func (s *supplierService) UpsertSupplierItem(si *model.SupplierItem) error {
 			StartDate:      time.Now(),
 			RevisionReason: "取扱品目追加時設定",
 		}
-		return s.repo.AddItemPrice(priceRecord)
+		return s.repo.AddItemPrice(nil, priceRecord)
 	}
 
 	return nil
@@ -79,7 +82,7 @@ func (s *supplierService) AddItemPrice(ip *model.ItemPrice) error {
 	if ip.PurchasePrice < 0 {
 		return fmt.Errorf("仕入単価は0以上を指定してください")
 	}
-	return s.repo.AddItemPrice(ip)
+	return s.repo.AddItemPrice(nil, ip)
 }
 
 func (s *supplierService) GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error) {
@@ -109,4 +112,37 @@ func (s *supplierService) GetAllSupplierItems() ([]model.SupplierItem, error) {
 
 func (s *supplierService) GetAllItemPrices() ([]model.ItemPrice, error) {
 	return s.repo.GetAllItemPrices()
+}
+
+func (s *supplierService) ValidateAndGetSupplierID(supplierName string) (string, error) {
+	// 1. 全仕入先から名称一致を検証
+	cleaned := utils.NormalizeCompanyName(supplierName)
+	if cleaned == "" {
+		return "SUP-001", nil
+	}
+
+	targetNormalized := utils.NormalizeCompanyName(cleaned)
+
+	suppliers, err := s.repo.GetAllSuppliers()
+	if err != nil {
+		return "", err
+	}
+
+	for _, sup := range suppliers {
+		if utils.NormalizeCompanyName(sup.SupplierName) == targetNormalized {
+			return sup.SupplierID, nil
+		}
+	}
+
+	nextID := fmt.Sprintf("SUP-%03d", len(suppliers)+1)
+
+	newSup := model.Supplier{
+		SupplierID:   nextID,
+		SupplierName: cleaned,
+	}
+
+	if err := s.repo.UpsertSupplier(&newSup); err != nil {
+		return "", fmt.Errorf("新規仕入先自動登録エラー: %w", err)
+	}
+	return nextID, nil
 }

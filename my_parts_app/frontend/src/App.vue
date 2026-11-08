@@ -5,18 +5,24 @@
         <h1>社内パーツ・在庫管理</h1>
         <nav class="nav-tabs">
           <button
-            :class="{ active: currentTab === 'item' }"
-            @click="currentTab = 'item'"
-          >
-            品目管理
-          </button>
-          <button
             :class="{ active: currentTab === 'purchase' }"
             @click="currentTab = 'purchase'"
           >
             発注管理
           </button>
           <button
+            :class="{ active: currentTab === 'item' }"
+            @click="currentTab = 'item'"
+          >
+            品目管理
+          </button>
+          <button
+            :class="{ active: currentTab === 'csv' }"
+            @click="currentTab = 'csv'"
+          >
+            CSV管理
+          </button>
+          <!-- <button
             :class="{ active: currentTab === 'stock' }"
             @click="currentTab = 'stock'"
           >
@@ -27,13 +33,7 @@
             @click="currentTab = 'asset'"
           >
             社内資産管理
-          </button>
-          <button
-            :class="{ active: currentTab === 'csv' }"
-            @click="currentTab = 'csv'"
-          >
-            CSV管理
-          </button>
+          </button> -->
         </nav>
       </div>
     </header>

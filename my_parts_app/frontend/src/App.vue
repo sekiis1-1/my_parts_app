@@ -51,7 +51,7 @@
 <script setup>
 import { ref } from 'vue';
 import ItemManager from './components/item_manager/ItemManager.vue';
-import PurchaseManager from './components/PurchaseManager.vue';
+import PurchaseManager from './components/purchase_manager/PurchaseManager.vue';
 import StockManager from './components/StockManager.vue';
 import AssetManager from './components/AssetManager.vue';
 import CsvManager from './components/CsvManager.vue';

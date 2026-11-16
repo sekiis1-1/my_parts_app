@@ -34,35 +34,82 @@
       <form @submit.prevent="submitSupplierOrder" class="form-container">
         <!-- 1層目: ヘッダー基本情報 -->
         <div class="form-row">
-          <label>
-            発注日 *:
+          <div class="form-group">
+            <span class="field-label">発注日 *</span>
             <input type="date" v-model="supplierForm.order_date" required />
-          </label>
-          <label>
-            発注登録者 (自社) *:
-            <select v-model="supplierForm.employee_id" required>
-              <option value="">選択してください</option>
-              <option v-for="e in employees" :key="e.employee_id" :value="e.employee_id">
-                {{ e.employee_name }}
-              </option>
-            </select>
-          </label>
-          <label>
-            仕入先 *:
-            <select v-model="supplierForm.supplier_id" @change="onMainSupplierChange" required>
-              <option value="">仕入先を選択してください</option>
-              <option v-for="s in suppliers" :key="s.supplier_id" :value="s.supplier_id">
-                {{ s.supplier_name }}
-              </option>
-            </select>
-          </label>
+          </div>
+
+          <!-- 発注登録者（あいまい検索付きドロップダウン） -->
+          <div class="form-group searchable-select-container">
+            <span class="field-label">発注登録者 (自社) *</span>
+            <div class="searchable-select-box" @click.stop>
+              <input
+                type="text"
+                v-model="employeeSearchQuery"
+                @focus="showEmployeeDropdown = true"
+                @input="showEmployeeDropdown = true"
+                placeholder="クリックして選択/検索..."
+                class="input-search"
+                autocomplete="off"
+                required
+              />
+              <ul v-if="showEmployeeDropdown && filteredEmployees.length > 0" class="dropdown-list">
+                <li
+                  v-for="e in filteredEmployees"
+                  :key="e.employee_id"
+                  @click.stop="selectEmployee('supplierForm', null, e)"
+                  class="dropdown-item"
+                >
+                  {{ e.employee_name }} <span class="sub-text">({{ e.employee_id }})</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- 仕入先（あいまい検索付き ＋ 新規登録対応） -->
+          <div class="form-group searchable-select-container">
+            <span class="field-label">仕入先 *</span>
+            <div class="searchable-select-box" @click.stop>
+              <input
+                type="text"
+                v-model="supplierSearchQuery"
+                @focus="showSupplierDropdown = true"
+                @input="showSupplierDropdown = true"
+                placeholder="クリックして選択/検索..."
+                class="input-search"
+                autocomplete="off"
+                required
+              />
+              <ul v-if="showSupplierDropdown" class="dropdown-list">
+                <li
+                  v-for="s in filteredSuppliers"
+                  :key="s.supplier_id"
+                  @click.stop="selectSupplier(s)"
+                  class="dropdown-item"
+                >
+                  {{ s.supplier_name }}
+                </li>
+                <li @click.stop="selectNewSupplier" class="dropdown-item option-new">
+                  + 新規仕入先を登録する
+                </li>
+              </ul>
+            </div>
+            <input
+              v-if="supplierForm.supplier_id === '__NEW__'"
+              type="text"
+              v-model="supplierForm.custom_supplier_name"
+              placeholder="新しい仕入先名を入力"
+              class="mt-4 input-search"
+              required
+            />
+          </div>
         </div>
 
         <div class="form-row">
-          <label class="full-width">
-            全体備考:
+          <div class="form-group full-width">
+            <span class="field-label">全体備考</span>
             <input type="text" v-model="supplierForm.notes" placeholder="納入に関する伝達事項など" />
-          </label>
+          </div>
         </div>
 
         <!-- 2層目: 現場グループコンテナ -->
@@ -83,19 +130,36 @@
             </div>
 
             <div class="form-row">
-              <label>
-                現場名 (任意):
+              <div class="form-group">
+                <span class="field-label">現場名 (任意)</span>
                 <input type="text" v-model="site.site_name" placeholder="例: ○○ビル改修現場（※空欄の場合は在庫補充）" />
-              </label>
-              <label>
-                現場担当者 (任意):
-                <select v-model="site.assigned_employee_id">
-                  <option value="">選択してください</option>
-                  <option v-for="e in employees" :key="e.employee_id" :value="e.employee_id">
-                    {{ e.employee_name }}
-                  </option>
-                </select>
-              </label>
+              </div>
+
+              <!-- 現場担当者（あいまい検索付きドロップダウン） -->
+              <div class="form-group searchable-select-container">
+                <span class="field-label">現場担当者 (任意)</span>
+                <div class="searchable-select-box" @click.stop>
+                  <input
+                    type="text"
+                    v-model="site.employee_search_query"
+                    @focus="site.show_dropdown = true"
+                    @input="site.show_dropdown = true"
+                    placeholder="クリックして選択/検索..."
+                    class="input-search"
+                    autocomplete="off"
+                  />
+                  <ul v-if="site.show_dropdown && getFilteredEmployees(site.employee_search_query).length > 0" class="dropdown-list">
+                    <li
+                      v-for="e in getFilteredEmployees(site.employee_search_query)"
+                      :key="e.employee_id"
+                      @click.stop="selectSiteEmployee(site, e)"
+                      class="dropdown-item"
+                    >
+                      {{ e.employee_name }} <span class="sub-text">({{ e.employee_id }})</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
             </div>
 
             <!-- 3層目: 現場内の明細テーブル -->
@@ -255,7 +319,7 @@
     </div>
 
     <!-- =================================================== -->
-    <!-- 2. 現場起点で一括発注（3段階連動対応）              -->
+    <!-- 2. 現場起点で一括発注                              -->
     <!-- =================================================== -->
     <div v-if="activeMode === 'site_based'" class="card">
       <h3>現場起点 一括発注登録</h3>
@@ -263,39 +327,75 @@
 
       <form @submit.prevent="submitSiteBulkOrder" class="form-container">
         <div class="form-row">
-          <label>
-            発注日 *:
+          <div class="form-group">
+            <span class="field-label">発注日 *</span>
             <input type="date" v-model="siteForm.order_date" required />
-          </label>
-          <label>
-            発注登録者 (自社) *:
-            <select v-model="siteForm.employee_id" required>
-              <option value="">選択してください</option>
-              <option v-for="e in employees" :key="e.employee_id" :value="e.employee_id">
-                {{ e.employee_name }}
-              </option>
-            </select>
-          </label>
-          <label>
-            現場名 *:
+          </div>
+
+          <!-- 現場起点の発注登録者（あいまい検索付き） -->
+          <div class="form-group searchable-select-container">
+            <span class="field-label">発注登録者 (自社) *</span>
+            <div class="searchable-select-box" @click.stop>
+              <input
+                type="text"
+                v-model="employeeSearchQuery"
+                @focus="showEmployeeDropdown = true"
+                @input="showEmployeeDropdown = true"
+                placeholder="クリックして選択/検索..."
+                class="input-search"
+                autocomplete="off"
+                required
+              />
+              <ul v-if="showEmployeeDropdown && filteredEmployees.length > 0" class="dropdown-list">
+                <li
+                  v-for="e in filteredEmployees"
+                  :key="e.employee_id"
+                  @click.stop="selectEmployee('siteForm', null, e)"
+                  class="dropdown-item"
+                >
+                  {{ e.employee_name }} <span class="sub-text">({{ e.employee_id }})</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <span class="field-label">現場名 *</span>
             <input type="text" v-model="siteForm.site_name" placeholder="例: ○○ビル改修工事現場" required />
-          </label>
-          <label>
-            現場担当者:
-            <select v-model="siteForm.assigned_employee_id">
-              <option value="">選択してください</option>
-              <option v-for="e in employees" :key="e.employee_id" :value="e.employee_id">
-                {{ e.employee_name }}
-              </option>
-            </select>
-          </label>
+          </div>
+
+          <!-- 現場起点の現場担当者（あいまい検索付き） -->
+          <div class="form-group searchable-select-container">
+            <span class="field-label">現場担当者</span>
+            <div class="searchable-select-box" @click.stop>
+              <input
+                type="text"
+                v-model="siteForm.assigned_employee_query"
+                @focus="siteForm.show_assigned_dropdown = true"
+                @input="siteForm.show_assigned_dropdown = true"
+                placeholder="クリックして選択/検索..."
+                class="input-search"
+                autocomplete="off"
+              />
+              <ul v-if="siteForm.show_assigned_dropdown && getFilteredEmployees(siteForm.assigned_employee_query).length > 0" class="dropdown-list">
+                <li
+                  v-for="e in getFilteredEmployees(siteForm.assigned_employee_query)"
+                  :key="e.employee_id"
+                  @click.stop="selectAssignedEmployeeForSiteForm(e)"
+                  class="dropdown-item"
+                >
+                  {{ e.employee_name }} <span class="sub-text">({{ e.employee_id }})</span>
+                </li>
+              </ul>
+            </div>
+          </div>
         </div>
 
         <div class="form-row">
-          <label class="full-width">
-            全体備考:
+          <div class="form-group full-width">
+            <span class="field-label">全体備考</span>
             <input type="text" v-model="siteForm.notes" placeholder="現場全体に関する申し送り事項" />
-          </label>
+          </div>
         </div>
 
         <div class="table-section">
@@ -565,7 +665,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted } from 'vue';
 import { fetchEmployees, fetchSuppliers, fetchItems } from '../api.js';
 
 const activeMode = ref('supplier_based');
@@ -576,6 +676,12 @@ const items = ref([]);
 const supplierItems = ref([]);
 const orderHistory = ref([]);
 const isSubmitting = ref(false);
+
+// 検索付きドロップダウン用のステート
+const employeeSearchQuery = ref('');
+const showEmployeeDropdown = ref(false);
+const supplierSearchQuery = ref('');
+const showSupplierDropdown = ref(false);
 
 const expandedOrderId = ref(null);
 const currentOrderDetails = ref(null);
@@ -599,6 +705,8 @@ const createEmptyItem = () => ({
 const createEmptySite = () => ({
   site_name: '',
   assigned_employee_id: '',
+  employee_search_query: '',
+  show_dropdown: false,
   items: [createEmptyItem()]
 });
 
@@ -607,6 +715,7 @@ const supplierForm = reactive({
   order_date: new Date().toISOString().substring(0, 10),
   employee_id: '',
   supplier_id: '',
+  custom_supplier_name: '',
   notes: '',
   sites: [createEmptySite()]
 });
@@ -617,11 +726,24 @@ const siteForm = reactive({
   employee_id: '',
   site_name: '',
   assigned_employee_id: '',
+  assigned_employee_query: '',
+  show_assigned_dropdown: false,
   notes: '',
   items: [createEmptyItem()]
 });
 
 const itemPrices = ref([]); // ★ 単価履歴マスタ (item_prices) 保持用変数
+
+// 画面初期化 ＆ クリック時に各ドロップダウンを閉じるグローバルリスナー
+onMounted(() => {
+  loadMasterData();
+  window.addEventListener('click', () => {
+    showEmployeeDropdown.value = false;
+    showSupplierDropdown.value = false;
+    siteForm.show_assigned_dropdown = false;
+    supplierForm.sites.forEach(s => s.show_dropdown = false);
+  });
+});
 
 // マスタデータ読み込み
 const loadMasterData = async () => {
@@ -631,15 +753,11 @@ const loadMasterData = async () => {
     items.value = await fetchItems();
 
     const resSI = await fetch('/api/supplier-items');
-    if (resSI.ok) {
-      supplierItems.value = await resSI.json();
-    }
+    if (resSI.ok) supplierItems.value = await resSI.json();
 
     // ★ 追加: 単価履歴データ (/api/supplier-items/prices) を取得
     const resIP = await fetch('/api/supplier-items/prices');
-    if (resIP.ok) {
-      itemPrices.value = await resIP.json();
-    }
+    if (resIP.ok) itemPrices.value = await resIP.json();
   } catch (err) {
     console.error('マスタデータ取得エラー:', err);
   }
@@ -648,9 +766,7 @@ const loadMasterData = async () => {
 const fetchOrderHistory = async () => {
   try {
     const res = await fetch('/api/purchase-orders');
-    if (res.ok) {
-      orderHistory.value = await res.json();
-    }
+    if (res.ok) orderHistory.value = await res.json();
   } catch (err) {
     console.error('発注履歴取得エラー:', err);
   }
@@ -661,7 +777,62 @@ const switchHistoryTab = () => {
   fetchOrderHistory();
 };
 
-// 該当仕入先で取扱可能な全品目を返すヘルパー
+// --- あいまい検索用のフィルター computed ---
+const filteredEmployees = computed(() => {
+  const q = employeeSearchQuery.value.trim().toLowerCase();
+  if (!q) return employees.value;
+  return employees.value.filter(e => e.employee_name.toLowerCase().includes(q) || e.employee_id.toLowerCase().includes(q));
+});
+
+const getFilteredEmployees = (query) => {
+  const q = (query || '').trim().toLowerCase();
+  if (!q) return employees.value;
+  return employees.value.filter(e => e.employee_name.toLowerCase().includes(q) || e.employee_id.toLowerCase().includes(q));
+};
+
+const filteredSuppliers = computed(() => {
+  const q = supplierSearchQuery.value.trim().toLowerCase();
+  if (!q) return suppliers.value;
+  return suppliers.value.filter(s => s.supplier_name.toLowerCase().includes(q));
+});
+
+// --- 選択イベントハンドラ ---
+const selectEmployee = (formType, siteObj, emp) => {
+  if (formType === 'supplierForm' || formType === 'siteForm') {
+    if (formType === 'supplierForm') supplierForm.employee_id = emp.employee_id;
+    if (formType === 'siteForm') siteForm.employee_id = emp.employee_id;
+    employeeSearchQuery.value = emp.employee_name;
+    showEmployeeDropdown.value = false;
+  }
+};
+
+const selectSiteEmployee = (site, emp) => {
+  site.assigned_employee_id = emp.employee_id;
+  site.employee_search_query = emp.employee_name;
+  site.show_dropdown = false;
+};
+
+const selectAssignedEmployeeForSiteForm = (emp) => {
+  siteForm.assigned_employee_id = emp.employee_id;
+  siteForm.assigned_employee_query = emp.employee_name;
+  siteForm.show_assigned_dropdown = false;
+};
+
+const selectSupplier = (sup) => {
+  supplierForm.supplier_id = sup.supplier_id;
+  supplierForm.custom_supplier_name = '';
+  supplierSearchQuery.value = sup.supplier_name;
+  showSupplierDropdown.value = false;
+  onMainSupplierChange();
+};
+
+const selectNewSupplier = () => {
+  supplierForm.supplier_id = '__NEW__';
+  supplierSearchQuery.value = '+ 新規仕入先を登録';
+  showSupplierDropdown.value = false;
+};
+
+// 既存の品目・メーカー連動ロジック
 const getFilteredItems = (supplierId) => {
   let list = items.value;
   if (supplierId) {
@@ -759,16 +930,12 @@ const sortPricesByLatest = (priceList) => {
     const dateB = new Date(b.start_date || b.StartDate || 0).getTime();
 
     // 1. 適用開始日 (start_date) の降順比較
-    if (dateB !== dateA) {
-      return dateB - dateA;
-    }
+    if (dateB !== dateA) return dateB - dateA;
 
     // 2. start_date が同日の場合、price_id の降順比較 (IDが大きい=後から登録された)
     const idA = Number(a.price_id || a.PriceID || 0);
     const idB = Number(b.price_id || b.PriceID || 0);
-    if (idB !== idA) {
-      return idB - idA;
-    }
+    if (idB !== idA) return idB - idA;
 
     // 3. 作成・更新日時の降順比較
     const timeA = new Date(a.updated_at || a.created_at || 0).getTime();
@@ -787,7 +954,6 @@ const setPriceForSelectedItem = async (supplierId, item) => {
 
   const itemIdStr = String(item.item_id);
   const supplierIdStr = supplierId ? String(supplierId) : '';
-
   let foundPrice = 0;
 
   // 【Step 1】 item_prices (単価履歴データ) から指定仕入先 ＋ 品目IDで検索
@@ -804,9 +970,7 @@ const setPriceForSelectedItem = async (supplierId, item) => {
 
   // 【Step 2】 指定仕入先で単価履歴がない場合、他仕入先の item_prices から検索
   if (foundPrice === 0 && itemPrices.value.length > 0) {
-    const anyMatched = itemPrices.value.filter(
-      p => String(p.item_id || p.ItemID) === itemIdStr
-    );
+    const anyMatched = itemPrices.value.filter(p => String(p.item_id || p.ItemID) === itemIdStr);
     if (anyMatched.length > 0) {
       sortPricesByLatest(anyMatched);
       foundPrice = Number(anyMatched[0].purchase_price ?? anyMatched[0].PurchasePrice ?? 0);
@@ -867,9 +1031,7 @@ const isPriceChanged = (supplierId, item) => {
 };
 
 // 現場＆明細操作
-const addSupplierSite = () => {
-  supplierForm.sites.push(createEmptySite());
-};
+const addSupplierSite = () => supplierForm.sites.push(createEmptySite());
 const removeSupplierSite = (siteIdx) => {
   if (supplierForm.sites.length > 1) supplierForm.sites.splice(siteIdx, 1);
 };
@@ -889,10 +1051,7 @@ const addSiteFormItem = () => {
   const lastIndex = siteForm.items.length - 1;
   if (lastIndex >= 0) {
     const last = siteForm.items[lastIndex];
-    siteForm.items.push({
-      ...createEmptyItem(),
-      supplier_id: last.supplier_id
-    });
+    siteForm.items.push({ ...createEmptyItem(), supplier_id: last.supplier_id });
   } else {
     siteForm.items.push(createEmptyItem());
   }
@@ -914,6 +1073,21 @@ const calcAllSupplierShipping = () => {
   let total = 0;
   supplierForm.sites.forEach(site => { total += calcTotalShipping(site.items); });
   return total;
+};
+
+const registerCustomSupplierIfNeeded = async (supId, customName) => {
+  if (supId === '__NEW__' && customName && customName.trim()) {
+    const newId = 'SUP-' + Date.now().toString().slice(-4);
+    const res = await fetch('/api/suppliers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ supplier_id: newId, supplier_name: customName.trim() })
+    });
+    if (!res.ok) throw new Error('新規仕入先登録失敗: ' + (await res.text()));
+    await loadMasterData();
+    return newId;
+  }
+  return supId;
 };
 
 // 新規項目作成＆単価改定先行処理
@@ -978,12 +1152,13 @@ const processCustomAndPriceUpdates = async (defaultSupplierId, itemList, orderDa
 const submitSupplierOrder = async () => {
   isSubmitting.value = true;
   try {
+    const finalSupplierId = await registerCustomSupplierIfNeeded(supplierForm.supplier_id, supplierForm.custom_supplier_name);
     const allItems = supplierForm.sites.flatMap(s => s.items);
-    await processCustomAndPriceUpdates(supplierForm.supplier_id, allItems, supplierForm.order_date);
+    await processCustomAndPriceUpdates(finalSupplierId, allItems, supplierForm.order_date);
 
     const payload = {
       order_date: supplierForm.order_date,
-      supplier_id: supplierForm.supplier_id,
+      supplier_id: finalSupplierId,
       employee_id: supplierForm.employee_id,
       notes: supplierForm.notes,
       shipping_fee: calcAllSupplierShipping(),
@@ -1009,6 +1184,8 @@ const submitSupplierOrder = async () => {
     if (res.ok) {
       alert('三層構造での発注登録が完了しました。');
       supplierForm.supplier_id = '';
+      supplierForm.custom_supplier_name = '';
+      supplierSearchQuery.value = '';
       supplierForm.notes = '';
       supplierForm.sites = [createEmptySite()];
       loadMasterData();
@@ -1054,6 +1231,7 @@ const submitSiteBulkOrder = async () => {
       alert('一括発注の登録が完了しました。');
       siteForm.site_name = '';
       siteForm.assigned_employee_id = '';
+      siteForm.assigned_employee_query = '';
       siteForm.notes = '';
       siteForm.items = [createEmptyItem()];
       loadMasterData();
@@ -1078,9 +1256,7 @@ const toggleOrderDetails = async (orderId) => {
   loadingDetails.value = true;
   try {
     const res = await fetch(`/api/purchase-orders/${orderId}`);
-    if (res.ok) {
-      currentOrderDetails.value = await res.json();
-    }
+    if (res.ok) currentOrderDetails.value = await res.json();
   } catch (err) {
     alert('明細取得エラー: ' + err.message);
   } finally {
@@ -1127,10 +1303,6 @@ const getStatusClass = (status) => {
 };
 
 const formatDate = (dateStr) => (dateStr ? dateStr.substring(0, 10) : '');
-
-onMounted(() => {
-  loadMasterData();
-});
 </script>
 
 <style scoped>
@@ -1146,9 +1318,24 @@ onMounted(() => {
 
 .form-container { display: flex; flex-direction: column; gap: 16px; margin-top: 10px; }
 .form-row { display: flex; gap: 15px; flex-wrap: wrap; }
-.form-row label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; flex: 1; min-width: 180px; }
+.form-group { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; flex: 1; min-width: 180px; }
+.field-label { font-weight: 500; color: #334155; }
 .form-row input, .form-row select { padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; }
-.full-width { width: 100%; }
+.full-width { width: 100%; flex: 100%; }
+
+/* 検索付きドロップダウン用のスタイル */
+.searchable-select-container { position: relative; }
+.searchable-select-box { position: relative; width: 100%; }
+.input-search { width: 100%; padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; background: #fff; box-sizing: border-box; }
+.dropdown-list {
+  position: absolute; top: 100%; left: 0; right: 0; background: #fff;
+  border: 1px solid #cbd5e1; border-radius: 4px; max-height: 200px;
+  overflow-y: auto; z-index: 100; list-style: none; margin: 2px 0 0 0; padding: 0;
+  box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+}
+.dropdown-item { padding: 8px 12px; font-size: 0.9rem; cursor: pointer; border-bottom: 1px solid #f1f5f9; }
+.dropdown-item:hover { background: #e0f2fe; }
+.sub-text { color: #64748b; font-size: 0.82rem; }
 
 .site-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 15px; margin-bottom: 12px; }
 .site-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }

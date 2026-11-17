@@ -37,9 +37,19 @@ func NewSupplierService(repo repository.SupplierRepository) SupplierService {
 
 // UpsertSupplier は仕入先マスタのレコードを挿入または更新します
 func (s *supplierService) UpsertSupplier(sup *model.Supplier) error {
+	// 各種フィールドの空白一括トリミング
+	utils.TrimStrings(&sup.SupplierID, &sup.SupplierName, &sup.ContactPerson, &sup.Notes)
+
 	if sup.SupplierID == "" || sup.SupplierName == "" {
 		return fmt.Errorf("仕入先IDおよび仕入先名は必須です")
 	}
+
+	// IDと名称、連絡先・メールの正規化
+	sup.SupplierID = utils.NormalizeText(sup.SupplierID)
+	sup.SupplierName = utils.NormalizeSymbols(sup.SupplierName)
+	sup.Phone = utils.SanitizePhone(sup.Phone)
+	sup.Email = utils.SanitizeEmail(sup.Email)
+
 	return s.repo.UpsertSupplier(sup)
 }
 
@@ -76,12 +86,22 @@ func (s *supplierService) UpsertSupplierItem(si *model.SupplierItem) error {
 
 // 改定単価の追加登録
 func (s *supplierService) AddItemPrice(ip *model.ItemPrice) error {
+	utils.TrimStrings(&ip.SupplierID, &ip.ItemID)
+
 	if ip.SupplierID == "" || ip.ItemID == "" {
 		return fmt.Errorf("仕入先IDおよび品目IDは必須です")
 	}
 	if ip.PurchasePrice < 0 {
 		return fmt.Errorf("仕入単価は0以上を指定してください")
 	}
+
+	// ID類の正規化
+	ip.SupplierID = utils.NormalizeText(ip.SupplierID)
+	ip.ItemID = utils.NormalizeText(ip.ItemID)
+
+	// 改定理由が空の場合はデフォルト値を設定 (DefaultIfEmpty の活用)
+	ip.RevisionReason = utils.DefaultIfEmpty(ip.RevisionReason, "最新仕入価格")
+
 	return s.repo.AddItemPrice(nil, ip)
 }
 

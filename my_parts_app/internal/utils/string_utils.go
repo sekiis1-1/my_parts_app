@@ -84,6 +84,15 @@ func NormalizeSymbols(symbol string) string {
 	return strings.TrimSpace(r.Replace(symbol))
 }
 
+// TrimStrings 複数の文字列ポインタを受け取り、前後の全角・半角スペースを一括で除去します
+func TrimStrings(targets ...*string) {
+	for _, s := range targets {
+		if s != nil {
+			*s = strings.Trim(*s, " \t\n\r ")
+		}
+	}
+}
+
 // 記号標準化＋英数字半角化をまとめて行いたい場合の複合関数
 func NormalizeText(s string) string {
 	// 1. 記号・スペースの標準化
@@ -138,6 +147,23 @@ func ParseCurrencyString(val string) (float64, error) {
 	}
 
 	return strconv.ParseFloat(cleaned, 64)
+}
+
+// DefaultIfEmpty 文字列が空（空白のみを含む）の場合にデフォルト値を返します
+func DefaultIfEmpty(val, defaultVal string) string {
+	if strings.TrimSpace(val) == "" {
+		return defaultVal
+	}
+	return val
+}
+
+// ParsePositiveID 文字列から1以上の整数IDをパースして返します
+func ParsePositiveID(raw string) (int, error) {
+	id, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || id <= 0 {
+		return 0, fmt.Errorf("有効なIDを指定してください: %s", raw)
+	}
+	return id, nil
 }
 
 // ==========================================
@@ -212,4 +238,18 @@ func ParseToDate(val interface{}) time.Time {
 	// 解釈できない場合や空文字の場合は現在日付の0:00を返す
 	now := time.Now()
 	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+}
+
+// SanitizePhone 電話番号の全角・半角混在や余計な記号を正規化します
+func SanitizePhone(phone string) string {
+	cleaned := NormalizeSymbols(phone)
+	half := ToHalfWidthAlphanumeric(cleaned)
+	// ハイフン類を半角ハイフンに統一
+	return NormalizeHyphens(half)
+}
+
+// SanitizeEmail メールアドレスの前後空白を除去し、小文字に正規化します
+func SanitizeEmail(email string) string {
+	cleaned := NormalizeSymbols(email)
+	return strings.ToLower(strings.TrimSpace(cleaned))
 }

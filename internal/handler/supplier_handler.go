@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/service"
+	"my_parts_app/internal/utils"
 	"net/http"
 )
 
@@ -50,8 +51,8 @@ func (h *SupplierHandler) HandleSupplierItems(w http.ResponseWriter, r *http.Req
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	switch r.Method {
 	case http.MethodGet:
-		supplierID := r.URL.Query().Get("supplier_id")
-		itemID := r.URL.Query().Get("item_id")
+		supplierID := utils.NormalizeText(r.URL.Query().Get("supplier_id"))
+		itemID := utils.NormalizeText(r.URL.Query().Get("item_id"))
 
 		if supplierID != "" {
 			list, err := h.service.GetSupplierItemsBySupplierID(supplierID)
@@ -103,8 +104,8 @@ func (h *SupplierHandler) HandlePriceHistory(w http.ResponseWriter, r *http.Requ
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	switch r.Method {
 	case http.MethodGet:
-		supplierID := r.URL.Query().Get("supplier_id")
-		itemID := r.URL.Query().Get("item_id")
+		supplierID := utils.NormalizeText(r.URL.Query().Get("supplier_id"))
+		itemID := utils.NormalizeText(r.URL.Query().Get("item_id"))
 
 		// ★ 修正: 両方のパラメータが揃っている場合のみ特定の履歴を取得
 		if supplierID != "" && itemID != "" {

@@ -3,11 +3,11 @@ package handler
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/service"
+	"my_parts_app/internal/utils"
 )
 
 type PurchaseOrderHandler struct {
@@ -95,7 +95,8 @@ func (h *PurchaseOrderHandler) HandleOrderByID(w http.ResponseWriter, r *http.Re
 	path := strings.TrimPrefix(r.URL.Path, "/api/purchase-orders/")
 	parts := strings.Split(path, "/")
 
-	orderID, err := strconv.Atoi(parts[0])
+	// utils.ParsePositiveID で数値変換と正数チェックを一括実行
+	orderID, err := utils.ParsePositiveID(parts[0])
 	if err != nil {
 		http.Error(w, "無効な発注IDです", http.StatusBadRequest)
 		return
@@ -120,7 +121,7 @@ func (h *PurchaseOrderHandler) HandleOrderByID(w http.ResponseWriter, r *http.Re
 
 	// POST /api/purchase-orders/{id}/items/{item_id}/receive
 	if len(parts) == 4 && parts[1] == "items" && parts[3] == "receive" && r.Method == http.MethodPost {
-		orderItemID, err := strconv.Atoi(parts[2])
+		orderItemID, err := utils.ParsePositiveID(parts[2])
 		if err != nil {
 			http.Error(w, "無効な明細IDです", http.StatusBadRequest)
 			return
@@ -132,7 +133,11 @@ func (h *PurchaseOrderHandler) HandleOrderByID(w http.ResponseWriter, r *http.Re
 			return
 		}
 
-		err = h.poService.ReceiveOrderItem(orderID, orderItemID, req.WarehouseID, req.EmployeeID)
+		// 倉庫ID・従業員IDの半角/トリム正規化
+		warehouseID := utils.NormalizeText(req.WarehouseID)
+		employeeID := utils.NormalizeText(req.EmployeeID)
+
+		err = h.poService.ReceiveOrderItem(orderID, orderItemID, warehouseID, employeeID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

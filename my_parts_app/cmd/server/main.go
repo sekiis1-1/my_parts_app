@@ -80,7 +80,7 @@ func main() {
 	// 発注管理の依存注入 (追加)
 	poRepo := repository.NewPurchaseOrderRepository(database.DB, supplierRepo)
 	// poService := service.NewPurchaseOrderService(poRepo, stockRepo)
-	poService := service.NewPurchaseOrderService(poRepo)
+	poService := service.NewPurchaseOrderService(poRepo, itemRepo)
 	poHandler := handler.NewPurchaseOrderHandler(poService)
 
 	csvHandler := handler.NewCsvHandler(

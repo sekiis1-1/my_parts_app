@@ -49,7 +49,18 @@ func (s *supplierService) UpsertSupplier(sup *model.Supplier) error {
 	sup.SupplierName = utils.NormalizeSymbols(sup.SupplierName)
 	sup.Phone = utils.SanitizePhone(sup.Phone)
 	sup.Email = utils.SanitizeEmail(sup.Email)
-
+	existingList, err := s.repo.GetAllSuppliers()
+	if err == nil {
+		targetNorm := utils.NormalizeCompanyName(sup.SupplierName)
+		for _, existing := range existingList {
+			if existing.SupplierID != sup.SupplierID && utils.NormalizeCompanyName(existing.SupplierName) == targetNorm {
+				// 既存仕入先と重複している場合は既存レコードのIDへ寄せて処理
+				sup.SupplierID = existing.SupplierID
+				sup.SupplierName = existing.SupplierName
+				break
+			}
+		}
+	}
 	return s.repo.UpsertSupplier(sup)
 }
 

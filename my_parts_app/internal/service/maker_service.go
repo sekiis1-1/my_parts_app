@@ -43,7 +43,18 @@ func (s *makerService) UpsertMaker(maker *model.Maker) error {
 		// IDが指定されている場合は半角英数字に正規化
 		maker.MakerID = utils.NormalizeText(maker.MakerID)
 	}
-
+	existingMakers, err := s.repo.GetAllMakers()
+	if err == nil {
+		targetNorm := utils.NormalizeCompanyName(maker.MakerName)
+		for _, existing := range existingMakers {
+			if existing.MakerID != maker.MakerID && utils.NormalizeCompanyName(existing.MakerName) == targetNorm {
+				// 既存メーカーと重複している場合は既存レコードとして扱う
+				maker.MakerID = existing.MakerID
+				maker.MakerName = existing.MakerName
+				break
+			}
+		}
+	}
 	return s.repo.UpsertMaker(maker)
 }
 

@@ -180,17 +180,27 @@ func (r *purchaseOrderRepository) GetAllOrders() ([]model.PurchaseOrder, error) 
 	var orders []model.PurchaseOrder
 	err := r.db.Table("purchase_orders po").
 		Select(`
-			po.order_id, po.order_date, po.supplier_id, s.supplier_name,
-			po.employee_id, e.employee_name, po.shipping_fee, po.status, po.notes
+			po.order_id,
+			po.order_date,
+			po.supplier_id,
+			COALESCE(s.supplier_name, '') AS supplier_name,
+			po.employee_id,
+			COALESCE(e.employee_name, '') AS employee_name,
+			po.shipping_fee,
+			po.status,
+			po.notes,
+			po.created_at,
+			po.updated_at
 		`).
-		Joins("LEFT JOIN suppliers s ON po.supplier_id = s.supplier_id").
-		Joins("LEFT JOIN employees e ON po.employee_id = e.employee_id").
+		Joins("LEFT JOIN suppliers s ON TRIM(po.supplier_id) = TRIM(s.supplier_id)").
+		Joins("LEFT JOIN employees e ON TRIM(po.employee_id) = TRIM(e.employee_id)").
 		Order("po.order_id DESC").
 		Scan(&orders).Error
-
-	return orders, err
+	if err != nil {
+		return nil, err
+	}
+	return orders, nil
 }
-
 func (r *purchaseOrderRepository) UpdateOrderItemReceived(tx *gorm.DB, orderItemID int, receivedAt time.Time) error {
 	dbTx := tx
 	if dbTx == nil {

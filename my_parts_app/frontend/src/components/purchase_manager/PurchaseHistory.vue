@@ -20,8 +20,12 @@
           <tr>
             <td><strong>#{{ order.order_id }}</strong></td>
             <td>{{ order.order_date }}</td>
-            <td>{{ order.supplier?.supplier_name || order.supplier_name || `ID: ${order.supplier_id}` }}</td>
-            <td>{{ order.employee?.employee_name || order.employee_name || `ID: ${order.employee_id}` }}</td>
+            <td>
+              {{ order.supplier_name || order.supplier?.supplier_name || getSupplierNameById(order.supplier_id) }}
+            </td>
+            <td>
+              {{ order.employee_name || order.employee?.employee_name || getEmployeeNameById(order.employee_id) }}
+            </td>
             <td>¥{{ order.shipping_fee?.toLocaleString() }}</td>
             <td>
               <span :class="['status-badge', getStatusClass(order.status)]">
@@ -109,7 +113,9 @@ defineProps({
   loadingDetails: { type: Boolean, default: false },
   getStatusText: { type: Function, required: true },
   getStatusClass: { type: Function, required: true },
-  formatDate: { type: Function, required: true }
+  formatDate: { type: Function, required: true },
+  getSupplierNameById: { type: Function, default: (id) => `ID: ${id}` },
+  getEmployeeNameById: { type: Function, default: (id) => `ID: ${id}` }
 });
 
 defineEmits(['toggleDetails', 'receiveItem']);

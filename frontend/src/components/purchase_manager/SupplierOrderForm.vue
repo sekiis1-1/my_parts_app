@@ -70,6 +70,7 @@
             v-model="form.custom_supplier_name"
             placeholder="新しい仕入先名を入力"
             class="mt-4 input-search"
+            v-focus
             required
           />
         </div>
@@ -78,7 +79,13 @@
       <div class="form-row">
         <div class="form-group full-width">
           <span class="field-label">全体備考</span>
-          <input type="text" v-model="form.notes" placeholder="納入に関する伝達事項など" />
+          <textarea
+            v-model="form.notes"
+            v-auto-resize
+            rows="1"
+            placeholder="納入に関する伝達事項など"
+            class="input-textarea"
+          ></textarea>
         </div>
       </div>
 
@@ -133,6 +140,31 @@
 
           <!-- 3層目: 明細テーブル -->
           <div class="table-section mt-10">
+            <div class="similar-search-box mb-10" @click.stop>
+              <input
+                type="text"
+                v-model="site.similar_search_query"
+                @focus="site.show_similar_dropdown = true"
+                @input="site.show_similar_dropdown = true"
+                placeholder="🔍 品名・型式・メーカーで類似検索して明細行を追加..."
+                class="input-search"
+                autocomplete="off"
+              />
+              <ul
+                v-if="site.show_similar_dropdown && getFilteredSimilarItems(site.similar_search_query).length > 0"
+                class="dropdown-list"
+              >
+                <li
+                  v-for="matched in getFilteredSimilarItems(site.similar_search_query)"
+                  :key="matched.item_id"
+                  @click.stop="$emit('addSimilarItem', siteIdx, matched); site.similar_search_query = ''; site.show_similar_dropdown = false;"
+                  class="dropdown-item"
+                >
+                  <strong>{{ matched.item_name }}</strong>
+                  <span class="sub-text">（メーカー: {{ matched.maker || '-' }} / 型式: {{ matched.item_number || '-' }}）</span>
+                </li>
+              </ul>
+            </div>
             <table class="data-table">
               <thead>
                 <tr>
@@ -165,6 +197,7 @@
                       v-model="item.custom_maker"
                       placeholder="メーカー名を入力"
                       class="mt-4"
+                      v-focus="item.selected_maker === '__NEW__'"
                       required
                     />
                   </td>
@@ -187,6 +220,7 @@
                       v-model="item.custom_item_name"
                       placeholder="品名を入力"
                       class="mt-4"
+                      v-focus="item.selected_maker !== '__NEW__' && item.selected_item_name === '__NEW__'"
                       required
                     />
                   </td>
@@ -211,6 +245,7 @@
                       v-model="item.custom_item_number"
                       placeholder="型式/品番を入力"
                       class="mt-4"
+                      v-focus="item.selected_maker !== '__NEW__' && item.selected_item_name !== '__NEW__' && item.item_id === '__NEW__'"
                       required
                     />
                   </td>
@@ -221,7 +256,15 @@
                     <div v-if="isPriceChanged(form.supplier_id, item)" class="price-notice">改定登録対象</div>
                   </td>
                   <td><input type="number" min="0" v-model.number="item.shipping_fee" /></td>
-                  <td><input type="text" v-model="item.item_notes" placeholder="備考" /></td>
+                  <td>
+                    <textarea
+                      v-model="item.item_notes"
+                      v-auto-resize
+                      rows="1"
+                      placeholder="備考"
+                      class="input-textarea-sm"
+                    ></textarea>
+                  </td>
                   <td>
                     <button type="button" class="btn-sm btn-danger" @click="$emit('removeSiteItem', siteIdx, itemIdx)" :disabled="site.items.length === 1">削除</button>
                   </td>
@@ -252,6 +295,9 @@
 </template>
 
 <script setup>
+import { vFocus } from '@/composables/useFocus.js';
+import { vAutoResize } from '@/composables/useAutoResize.js';
+
 defineProps({
   form: { type: Object, required: true },
   suppliers: { type: Array, default: () => [] },
@@ -268,7 +314,8 @@ defineProps({
   getFilteredItemNumbers: { type: Function, required: true },
   isPriceChanged: { type: Function, required: true },
   calcAmount: { type: Function, required: true },
-  calcShipping: { type: Function, required: true }
+  calcShipping: { type: Function, required: true },
+  getFilteredSimilarItems: { type: Function, required: true }
 });
 
 defineEmits([
@@ -287,7 +334,8 @@ defineEmits([
   'removeSiteItem',
   'makerChange',
   'itemNameChange',
-  'itemNumberChange'
+  'itemNumberChange',
+  'addSimilarItem'
 ]);
 </script>
 
@@ -333,4 +381,54 @@ defineEmits([
 .ml-10 { margin-left: 10px; }
 .mt-4 { margin-top: 4px; }
 .mt-10 { margin-top: 10px; }
+
+.similar-search-box {
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.similar-search-box .input-search {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.similar-search-box .dropdown-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  z-index: 100;
+}
+
+.similar-search-box .dropdown-item {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.input-textarea,
+.input-textarea-sm {
+  width: 100%;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-family: inherit;
+  line-height: 1.4;
+  resize: none;
+  overflow-y: hidden;
+  box-sizing: border-box;
+}
+
+.input-textarea {
+  padding: 6px 10px;
+  min-height: 34px;
+}
+
+.input-textarea-sm {
+  padding: 4px 6px;
+  min-height: 28px;
+  font-size: 0.85rem;
+}
 </style>

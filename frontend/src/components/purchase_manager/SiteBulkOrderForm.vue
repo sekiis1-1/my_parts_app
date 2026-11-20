@@ -70,12 +70,43 @@
       <div class="form-row">
         <div class="form-group full-width">
           <span class="field-label">全体備考</span>
-          <input type="text" v-model="form.notes" placeholder="現場全体に関する申し送り事項" />
+          <textarea
+            v-model="form.notes"
+            v-auto-resize
+            rows="1"
+            placeholder="現場全体に関する申し送り事項"
+            class="input-textarea"
+          ></textarea>
         </div>
       </div>
 
       <div class="table-section">
         <h4>発注明細（仕入先・メーカー・品名・型式指定）</h4>
+        <div class="similar-search-box mb-10" @click.stop>
+          <input
+            type="text"
+            v-model="similarSearchQuery"
+            @focus="showSimilarDropdown = true"
+            @input="showSimilarDropdown = true"
+            placeholder="🔍 品名・型式・メーカーで類似検索して明細行を追加..."
+            class="input-search"
+            autocomplete="off"
+          />
+          <ul
+            v-if="showSimilarDropdown && getFilteredSimilarItems(similarSearchQuery).length > 0"
+            class="dropdown-list"
+          >
+            <li
+              v-for="matched in getFilteredSimilarItems(similarSearchQuery)"
+              :key="matched.item_id"
+              @click.stop="$emit('addSimilarItem', matched); similarSearchQuery = ''; showSimilarDropdown = false;"
+              class="dropdown-item"
+            >
+              <strong>{{ matched.item_name }}</strong>
+              <span class="sub-text">（メーカー: {{ matched.maker || '-' }} / 型式: {{ matched.item_number || '-' }}）</span>
+            </li>
+          </ul>
+        </div>
         <table class="data-table">
           <thead>
             <tr>
@@ -105,7 +136,7 @@
                   <option value="__NEW__" class="option-new">+ 新規メーカー入力</option>
                   <option v-for="m in getFilteredMakers(item.supplier_id)" :key="m" :value="m">{{ m }}</option>
                 </select>
-                <input v-if="item.selected_maker === '__NEW__'" type="text" v-model="item.custom_maker" placeholder="メーカー名" class="mt-4" required />
+                <input v-if="item.selected_maker === '__NEW__'" type="text" v-model="item.custom_maker" placeholder="メーカー名" class="mt-4" v-focus="item.selected_maker === '__NEW__'" required />
               </td>
 
               <td>
@@ -114,7 +145,7 @@
                   <option value="__NEW__" class="option-new">+ 新規品名入力</option>
                   <option v-for="name in getFilteredItemNames(item.supplier_id, item.selected_maker)" :key="name" :value="name">{{ name }}</option>
                 </select>
-                <input v-if="item.selected_maker === '__NEW__' || item.selected_item_name === '__NEW__'" type="text" v-model="item.custom_item_name" placeholder="品名" class="mt-4" required />
+                <input v-if="item.selected_maker === '__NEW__' || item.selected_item_name === '__NEW__'" type="text" v-model="item.custom_item_name" placeholder="品名" class="mt-4" v-focus="item.selected_maker !== '__NEW__' && item.selected_item_name === '__NEW__'" required />
               </td>
 
               <td>
@@ -125,7 +156,7 @@
                     {{ itm.item_number || '（型式指定なし）' }}
                   </option>
                 </select>
-                <input v-if="item.selected_maker === '__NEW__' || item.selected_item_name === '__NEW__' || item.item_id === '__NEW__'" type="text" v-model="item.custom_item_number" placeholder="型式/品番" class="mt-4" required />
+                <input v-if="item.selected_maker === '__NEW__' || item.selected_item_name === '__NEW__' || item.item_id === '__NEW__'" type="text" v-model="item.custom_item_number" placeholder="型式/品番" class="mt-4" v-focus="item.selected_maker !== '__NEW__' && item.selected_item_name !== '__NEW__' && item.item_id === '__NEW__'" required />
               </td>
 
               <td><input type="number" min="1" v-model.number="item.quantity" required /></td>
@@ -134,7 +165,15 @@
                 <div v-if="isPriceChanged(item.supplier_id, item)" class="price-notice">改定登録対象</div>
               </td>
               <td><input type="number" min="0" v-model.number="item.shipping_fee" /></td>
-              <td><input type="text" v-model="item.item_notes" placeholder="備考" /></td>
+              <td>
+                <textarea
+                  v-model="item.item_notes"
+                  v-auto-resize
+                  rows="1"
+                  placeholder="備考"
+                  class="input-textarea-sm"
+                ></textarea>
+              </td>
               <td>
                 <button type="button" class="btn-sm btn-danger" @click="$emit('removeItem', index)" :disabled="form.items.length === 1">削除</button>
               </td>
@@ -161,6 +200,11 @@
 </template>
 
 <script setup>
+import { ref } from 'vue';
+import { vFocus } from '@/composables/useFocus.js';
+import { vAutoResize } from '@/composables/useAutoResize.js';
+const similarSearchQuery = ref('');
+const showSimilarDropdown = ref(false);
 defineProps({
   form: { type: Object, required: true },
   suppliers: { type: Array, default: () => [] },
@@ -174,7 +218,8 @@ defineProps({
   getFilteredItemNumbers: { type: Function, required: true },
   isPriceChanged: { type: Function, required: true },
   calcAmount: { type: Function, required: true },
-  calcShipping: { type: Function, required: true }
+  calcShipping: { type: Function, required: true },
+  getFilteredSimilarItems: { type: Function, required: true }
 });
 
 defineEmits([
@@ -188,7 +233,8 @@ defineEmits([
   'removeItem',
   'makerChange',
   'itemNameChange',
-  'itemNumberChange'
+  'itemNumberChange',
+  'addSimilarItem'
 ]);
 </script>
 
@@ -228,4 +274,54 @@ defineEmits([
 .total-display { display: flex; gap: 20px; font-size: 0.95rem; }
 .grand-total { color: #2563eb; font-size: 1.1rem; }
 .mt-4 { margin-top: 4px; }
+
+.similar-search-box {
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.similar-search-box .input-search {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.similar-search-box .dropdown-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  z-index: 100;
+}
+
+.similar-search-box .dropdown-item {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.input-textarea,
+.input-textarea-sm {
+  width: 100%;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-family: inherit;
+  line-height: 1.4;
+  resize: none;
+  overflow-y: hidden;
+  box-sizing: border-box;
+}
+
+.input-textarea {
+  padding: 6px 10px;
+  min-height: 34px;
+}
+
+.input-textarea-sm {
+  padding: 4px 6px;
+  min-height: 28px;
+  font-size: 0.85rem;
+}
 </style>

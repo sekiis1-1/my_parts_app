@@ -29,6 +29,7 @@
       v-if="activeMode === 'supplier_based'"
       :form="supplierForm"
       :suppliers="suppliers"
+      :items="items"
       v-model:showEmployeeDropdown="showEmployeeDropdown"
       v-model:showSupplierDropdown="showSupplierDropdown"
       v-model:employeeSearchQuery="employeeSearchQuery"
@@ -40,6 +41,7 @@
       :getFilteredMakers="getFilteredMakers"
       :getFilteredItemNames="getFilteredItemNames"
       :getFilteredItemNumbers="getFilteredItemNumbers"
+      :getFilteredSimilarItems="getFilteredSimilarItems"
       :isPriceChanged="isPriceChanged"
       :calcAmount="calcAllSupplierAmount"
       :calcShipping="calcAllSupplierShipping"
@@ -55,6 +57,7 @@
       @makerChange="onMakerChange"
       @itemNameChange="onItemNameChange"
       @itemNumberChange="onItemNumberChange"
+      @addSimilarItem="(siteIdx, matchedItem) => addSimilarItemToSupplierSite(siteIdx, matchedItem)"
     />
 
     <!-- 2. 現場起点一括発注フォーム -->
@@ -62,6 +65,7 @@
       v-if="activeMode === 'site_based'"
       :form="siteForm"
       :suppliers="suppliers"
+      :items="items"
       v-model:showEmployeeDropdown="showEmployeeDropdown"
       v-model:employeeSearchQuery="employeeSearchQuery"
       :filteredEmployees="filteredEmployees"
@@ -70,6 +74,7 @@
       :getFilteredMakers="getFilteredMakers"
       :getFilteredItemNames="getFilteredItemNames"
       :getFilteredItemNumbers="getFilteredItemNumbers"
+      :getFilteredSimilarItems="getFilteredSimilarItems"
       :isPriceChanged="isPriceChanged"
       :calcAmount="calcTotalAmount"
       :calcShipping="calcTotalShipping"
@@ -82,6 +87,7 @@
       @makerChange="onMakerChange"
       @itemNameChange="onItemNameChange"
       @itemNumberChange="onItemNumberChange"
+      @addSimilarItem="(matchedItem) => addSimilarItemToSiteForm(matchedItem)"
     />
 
     <!-- 3. 発注履歴・入荷確認 -->
@@ -94,6 +100,8 @@
       :getStatusText="getStatusText"
       :getStatusClass="getStatusClass"
       :formatDate="formatDate"
+      :getSupplierNameById="getSupplierNameById"
+      :getEmployeeNameById="getEmployeeNameById"
       @toggleDetails="toggleOrderDetails"
       @receiveItem="receiveItem"
     />
@@ -122,6 +130,7 @@ const {
   supplierForm,
   siteForm,
   loadMasterData,
+  fetchOrderHistory,
   switchHistoryTab,
   filteredEmployees,
   getFilteredEmployees,
@@ -155,11 +164,18 @@ const {
   receiveItem,
   getStatusText,
   getStatusClass,
-  formatDate
+  formatDate,
+  items,
+  getFilteredSimilarItems,
+  addSimilarItemToSupplierSite,
+  addSimilarItemToSiteForm,
+  getSupplierNameById,
+  getEmployeeNameById
 } = usePurchase();
 
-onMounted(() => {
-  loadMasterData();
+onMounted(async () => {
+  await loadMasterData();
+  await fetchOrderHistory();
   window.addEventListener('click', () => {
     showEmployeeDropdown.value = false;
     showSupplierDropdown.value = false;
@@ -167,6 +183,7 @@ onMounted(() => {
     supplierForm.sites.forEach(s => s.show_dropdown = false);
   });
 });
+
 </script>
 
 <style scoped>
@@ -177,4 +194,26 @@ onMounted(() => {
   font-weight: 600; font-size: 0.9rem; cursor: pointer; border-radius: 6px 6px 0 0; transition: all 0.2s;
 }
 .sub-tabs button.active { background: #2563eb; color: #ffffff; }
+.input-textarea,
+.input-textarea-sm {
+  width: 100%;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-family: inherit;
+  line-height: 1.4;
+  resize: none;
+  overflow-y: hidden;
+  box-sizing: border-box;
+}
+
+.input-textarea {
+  padding: 6px 10px;
+  min-height: 34px;
+}
+
+.input-textarea-sm {
+  padding: 4px 6px;
+  min-height: 28px;
+  font-size: 0.85rem;
+}
 </style>

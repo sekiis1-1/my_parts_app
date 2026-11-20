@@ -1,5 +1,6 @@
 import { ref, reactive, computed } from 'vue';
 import { fetchEmployees, fetchSuppliers, fetchItems } from '../api.js';
+import { useSimilarItemSearch } from './useSimilarItemSearch.js';
 
 export function usePurchase() {
   const activeMode = ref('supplier_based');
@@ -92,9 +93,12 @@ export function usePurchase() {
     }
   };
 
-  const switchHistoryTab = () => {
+  const switchHistoryTab = async () => {
     activeMode.value = 'history';
-    fetchOrderHistory();
+    if (suppliers.value.length === 0 || employees.value.length === 0) {
+      await loadMasterData();
+    }
+    await fetchOrderHistory();
   };
 
   // あいまい検索フィルター
@@ -371,14 +375,46 @@ export function usePurchase() {
     return total;
   };
 
-  // 登録・送信処理
+  // 名称ゆれ（前後空白・全角/半角スペース・法人格など）を吸収する正規化ヘルパー
+  const normalizeForMatch = (str) => {
+    if (!str) return '';
+    return String(str)
+      .trim()
+      .replace(/[\u3000\s]+/g, '')
+      .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+      .replace(/(株式会社|有限会社|合同会社|\(株\)|（株\)|\(有\)|（有\)|\(合\)|（合\))/g, '')
+      .toLowerCase();
+  };
+
+  // 既存仕入先と一致するか検索（一致すれば既存 supplier_id を返す）
+  const findExistingSupplierByName = (name) => {
+    const target = normalizeForMatch(name);
+    if (!target) return null;
+    return suppliers.value.find((s) => normalizeForMatch(s.supplier_name) === target) || null;
+  };
+
+  // 既存メーカーと一致するか検索（一致すればマスタ上の正式 maker 名を返す）
+  const findExistingMakerByName = (name) => {
+    const target = normalizeForMatch(name);
+    if (!target) return null;
+    const matchedItem = items.value.find((i) => normalizeForMatch(i.maker) === target);
+    return matchedItem ? matchedItem.maker : null;
+  };
+
+  // 【差し替え】新規仕入先登録時、既存レコードと重複していれば新規作成せず既存IDを返す
   const registerCustomSupplierIfNeeded = async (supId, customName) => {
-    if (supId === '__NEW__' && customName && customName.trim()) {
+    const trimmedName = (customName || '').trim();
+    if (supId === '__NEW__' && trimmedName) {
+      const existing = findExistingSupplierByName(trimmedName);
+      if (existing) {
+        return existing.supplier_id;
+      }
+
       const newId = 'SUP-' + Date.now().toString().slice(-4);
       const res = await fetch('/api/suppliers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
-        body: JSON.stringify({ supplier_id: newId, supplier_name: customName.trim() })
+        body: JSON.stringify({ supplier_id: newId, supplier_name: trimmedName })
       });
       if (!res.ok) throw new Error('新規仕入先登録失敗: ' + (await res.text()));
       await loadMasterData();
@@ -395,9 +431,31 @@ export function usePurchase() {
       const isNewNumber = item.item_id === '__NEW__';
 
       if (isNewMaker || isNewName || isNewNumber) {
-        const finalMaker = isNewMaker ? item.custom_maker : item.selected_maker;
-        const finalItemName = (isNewMaker || isNewName) ? item.custom_item_name : item.selected_item_name;
-        const finalItemNumber = item.custom_item_number;
+        const rawMaker = isNewMaker ? item.custom_maker : item.selected_maker;
+        // メーカーは既存マスタにあれば既存メーカー名を採用（重複レコードとして処理）
+        const finalMaker = isNewMaker
+          ? (findExistingMakerByName(rawMaker) || rawMaker.trim())
+          : rawMaker;
+        const finalItemName = ((isNewMaker || isNewName) ? item.custom_item_name : item.selected_item_name || '').trim();
+        const finalItemNumber = (isNewNumber
+          ? (item.custom_item_number || '')
+          : (items.value.find((i) => String(i.item_id) === String(item.item_id))?.item_number || '')
+        ).trim();
+
+        // 品名 と 型式/メーカー品番 の両方が一致する既存品目をチェック
+        const normName = normalizeForMatch(finalItemName);
+        const normNumber = normalizeForMatch(finalItemNumber);
+        const duplicateItem = items.value.find(
+          (i) =>
+            normalizeForMatch(i.item_name) === normName &&
+            normalizeForMatch(i.item_number) === normNumber
+        );
+
+        if (duplicateItem) {
+          throw new Error(
+            `品名「${finalItemName}」と型式/メーカー品番「${finalItemNumber || '（なし）'}」が両方一致する品目がすでに登録されています（品目ID: ${duplicateItem.item_id}）。既存品目を選択してください。`
+          );
+        }
 
         const resItem = await fetch('/api/items', {
           method: 'POST',
@@ -496,6 +554,16 @@ export function usePurchase() {
   const submitSiteBulkOrder = async () => {
     isSubmitting.value = true;
     try {
+      // 明細行に新規仕入先指定がある場合は先に登録・既存紐付けを行う
+      for (const item of siteForm.items) {
+        if (item.supplier_id === '__NEW__') {
+          item.supplier_id = await registerCustomSupplierIfNeeded(
+            item.supplier_id,
+            item.custom_supplier_name
+          );
+        }
+      }
+
       await processCustomAndPriceUpdates(null, siteForm.items, siteForm.order_date);
 
       const payload = {
@@ -538,13 +606,7 @@ export function usePurchase() {
     }
   };
 
-  const toggleOrderDetails = async (orderId) => {
-    if (expandedOrderId.value === orderId) {
-      expandedOrderId.value = null;
-      currentOrderDetails.value = null;
-      return;
-    }
-    expandedOrderId.value = orderId;
+  const fetchOrderDetails = async (orderId) => {
     loadingDetails.value = true;
     try {
       const res = await fetch(`/api/purchase-orders/${orderId}`);
@@ -554,6 +616,16 @@ export function usePurchase() {
     } finally {
       loadingDetails.value = false;
     }
+  };
+
+  const toggleOrderDetails = async (orderId) => {
+    if (expandedOrderId.value === orderId) {
+      expandedOrderId.value = null;
+      currentOrderDetails.value = null;
+      return;
+    }
+    expandedOrderId.value = orderId;
+    await fetchOrderDetails(orderId);
   };
 
   const receiveItem = async (orderId, orderItemId) => {
@@ -566,8 +638,10 @@ export function usePurchase() {
       });
       if (res.ok) {
         alert('入荷処理が完了しました');
-        toggleOrderDetails(orderId);
-        fetchOrderHistory();
+        if (expandedOrderId.value === orderId) {
+          await fetchOrderDetails(orderId);
+        }
+        await fetchOrderHistory();
       } else {
         alert('入荷処理エラー: ' + (await res.text()));
       }
@@ -596,10 +670,79 @@ export function usePurchase() {
 
   const formatDate = (dateStr) => (dateStr ? dateStr.substring(0, 10) : '');
 
+  const similarSearch = useSimilarItemSearch(items, {
+    createRow: (matchedItem) => ({
+      ...createEmptyItem(),
+      supplier_id: matchedItem.supplier_id || supplierForm.supplier_id || '',
+      selected_maker: matchedItem.maker || '',
+      selected_item_name: matchedItem.item_name || '',
+      item_id: matchedItem.item_id || '',
+      quantity: 1,
+      unit_price: 0,
+      initial_unit_price: null,
+      shipping_fee: 0,
+      item_notes: ''
+    })
+  });
+
+  // 仕入先起点フォーム：指定現場の明細末尾に類似検索品目を新規行として追加
+  const addSimilarItemToSupplierSite = (siteIdx, matchedItem) => {
+    const site = supplierForm.sites[siteIdx];
+    if (!site || !matchedItem) return;
+
+    const newItem = {
+      ...createEmptyItem(),
+      supplier_id: supplierForm.supplier_id || matchedItem.supplier_id || '',
+      selected_maker: matchedItem.maker || '',
+      selected_item_name: matchedItem.item_name || '',
+      item_id: matchedItem.item_id || ''
+    };
+    site.items.push(newItem);
+    setPriceForSelectedItem(supplierForm.supplier_id || matchedItem.supplier_id, newItem);
+  };
+
+  // 現場起点フォーム：明細末尾に類似検索品目を新規行として追加
+  const addSimilarItemToSiteForm = (matchedItem) => {
+    if (!matchedItem) return;
+
+    const matchedSI = supplierItems.value.find(
+      (si) => String(si.item_id) === String(matchedItem.item_id)
+    );
+    const resolvedSupplierId = matchedSI?.supplier_id || matchedItem.supplier_id || '';
+
+    const newItem = {
+      ...createEmptyItem(),
+      supplier_id: resolvedSupplierId,
+      selected_maker: matchedItem.maker || '',
+      selected_item_name: matchedItem.item_name || '',
+      item_id: matchedItem.item_id || ''
+    };
+    siteForm.items.push(newItem);
+    setPriceForSelectedItem(resolvedSupplierId, newItem);
+  };
+
+  const getSupplierNameById = (supplierId) => {
+    if (!supplierId) return '-';
+    const found = suppliers.value.find(
+      (s) => String(s.supplier_id) === String(supplierId)
+    );
+    return found?.supplier_name || `ID: ${supplierId}`;
+  };
+
+  const getEmployeeNameById = (employeeId) => {
+    if (!employeeId) return '-';
+    const found = employees.value.find(
+      (e) => String(e.employee_id) === String(employeeId)
+    );
+    return found?.employee_name || `ID: ${employeeId}`;
+  };
+
   return {
     activeMode,
+    employees,
     suppliers,
     orderHistory,
+    fetchOrderHistory,
     isSubmitting,
     employeeSearchQuery,
     showEmployeeDropdown,
@@ -644,6 +787,11 @@ export function usePurchase() {
     receiveItem,
     getStatusText,
     getStatusClass,
-    formatDate
+    formatDate,
+    getFilteredSimilarItems: similarSearch.getFilteredSimilarItems,
+    addSimilarItemToSupplierSite,
+    addSimilarItemToSiteForm,
+    getSupplierNameById,
+    getEmployeeNameById
   };
 }

@@ -17,7 +17,8 @@ type PurchaseOrderService interface {
 }
 
 type purchaseOrderService struct {
-	poRepo repository.PurchaseOrderRepository
+	poRepo   repository.PurchaseOrderRepository
+	itemRepo repository.ItemRepository
 	// stockRepo repository.StockRepository
 }
 
@@ -28,9 +29,14 @@ type purchaseOrderService struct {
 // 	}
 // }
 
-func NewPurchaseOrderService(poRepo repository.PurchaseOrderRepository) PurchaseOrderService {
+func NewPurchaseOrderService(poRepo repository.PurchaseOrderRepository, itemRepo ...repository.ItemRepository) PurchaseOrderService {
+	var ir repository.ItemRepository
+	if len(itemRepo) > 0 {
+		ir = itemRepo[0]
+	}
 	return &purchaseOrderService{
-		poRepo: poRepo,
+		poRepo:   poRepo,
+		itemRepo: ir,
 	}
 }
 
@@ -62,6 +68,13 @@ func (s *purchaseOrderService) CreateOrder(order *model.PurchaseOrder) error {
 			item := &site.Items[j]
 			utils.TrimStrings(&item.ItemID, &item.ItemNotes)
 			calculatedShippingFee += item.ShippingFee
+
+			// 新規品目として品名・型式が送信された場合（ItemIDが空、または明示的に重複検証したいケース）
+			if item.ItemID == "" {
+				if err := s.validateDuplicateItem(item.ItemName, item.ItemNumber); err != nil {
+					return err
+				}
+			}
 		}
 	}
 
@@ -256,4 +269,40 @@ func (s *purchaseOrderService) ReceiveOrderItem(orderID, orderItemID int, wareho
 	}
 
 	return tx.Commit().Error
+}
+
+// validateDuplicateItem は指定された品名・型式の組み合わせが既存品目マスタに存在するか検証します
+func (s *purchaseOrderService) validateDuplicateItem(itemName, itemNumber string) error {
+	if s.itemRepo == nil {
+		return nil
+	}
+
+	normName := utils.NormalizeText(itemName)
+	normNumber := utils.NormalizeText(itemNumber)
+
+	// 品名が空の場合は品目重複チェックの対象外（必須チェックは別箇所で実施）
+	if normName == "" {
+		return nil
+	}
+
+	existingList, err := s.itemRepo.GetAllItems()
+	if err != nil {
+		return fmt.Errorf("品目マスタの重複確認中にエラーが発生しました: %w", err)
+	}
+
+	for _, existing := range existingList {
+		existingName := utils.NormalizeItemName(existing.ItemName)
+		existingNumber := utils.NormalizeText(existing.ItemNumber)
+
+		if existingName == normName && existingNumber == normNumber {
+			return fmt.Errorf(
+				"品名[%s]と型式[%s]が両方一致する品目がすでに存在します（既存ID: %s）。既存品目を選択してください",
+				existing.ItemName,
+				existing.ItemNumber,
+				existing.ItemID,
+			)
+		}
+	}
+
+	return nil
 }

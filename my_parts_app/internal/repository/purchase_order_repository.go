@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/utils"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -41,14 +42,17 @@ func (r *purchaseOrderRepository) CreateOrder(tx *gorm.DB, order *model.Purchase
 		dbTx = r.db
 	}
 
+	// 日付フォーマットを YYYY-MM-DD に統一（和暦・スラッシュ区切り対策）
+	normalizedOrderDate := utils.ParseToDate(order.OrderDate).Format("2006-01-02")
+
 	// 1. ヘッダー登録
 	po := model.PurchaseOrder{
-		OrderDate:   order.OrderDate,
-		SupplierID:  order.SupplierID,
-		EmployeeID:  order.EmployeeID,
+		OrderDate:   normalizedOrderDate,
+		SupplierID:  utils.NormalizeText(order.SupplierID),
+		EmployeeID:  utils.NormalizeText(order.EmployeeID),
 		ShippingFee: order.ShippingFee,
-		Status:      order.Status,
-		Notes:       order.Notes,
+		Status:      utils.DefaultIfEmpty(order.Status, "ORDERED"),
+		Notes:       strings.TrimSpace(order.Notes),
 	}
 
 	if err := dbTx.Create(&po).Error; err != nil {
@@ -61,12 +65,11 @@ func (r *purchaseOrderRepository) CreateOrder(tx *gorm.DB, order *model.Purchase
 		site := &order.Sites[i]
 
 		var siteIDPtr *int
-		// 現場名が指定されている場合のみ現場グループ(purchase_order_sites)を作成
 		if site.SiteName != "" || site.AssignedEmployeeID != "" {
 			pos := model.PurchaseOrderSite{
 				OrderID:            order.OrderID,
-				SiteName:           site.SiteName,
-				AssignedEmployeeID: site.AssignedEmployeeID,
+				SiteName:           utils.NormalizeSymbols(site.SiteName),
+				AssignedEmployeeID: utils.NormalizeText(site.AssignedEmployeeID),
 			}
 			if err := dbTx.Create(&pos).Error; err != nil {
 				return fmt.Errorf("発注現場登録エラー (現場名: %s): %w", site.SiteName, err)
@@ -77,23 +80,25 @@ func (r *purchaseOrderRepository) CreateOrder(tx *gorm.DB, order *model.Purchase
 
 		for j := range site.Items {
 			item := &site.Items[j]
+			normalizedItemID := utils.NormalizeText(item.ItemID)
+
 			poi := model.PurchaseOrderItem{
-				OrderID:     order.OrderID, // ★ 発注IDを必ずセット
-				OrderSiteID: siteIDPtr,     // ★ 現場なしの場合は NULL
-				ItemID:      item.ItemID,
+				OrderID:     order.OrderID,
+				OrderSiteID: siteIDPtr,
+				ItemID:      normalizedItemID,
 				Quantity:    item.Quantity,
 				UnitPrice:   item.UnitPrice,
 				ShippingFee: item.ShippingFee,
-				ItemNotes:   item.ItemNotes,
+				ItemNotes:   strings.TrimSpace(item.ItemNotes),
 			}
 			if err := dbTx.Create(&poi).Error; err != nil {
-				return fmt.Errorf("発注明細登録エラー (ItemID: %s): %w", item.ItemID, err)
+				return fmt.Errorf("発注明細登録エラー (ItemID: %s): %w", normalizedItemID, err)
 			}
 			item.OrderItemID = poi.OrderItemID
 
-			// 単価履歴（item_prices）更新
-			if err := r.updateItemPrice(dbTx, order.SupplierID, item.ItemID, item.UnitPrice, order.OrderDate); err != nil {
-				return fmt.Errorf("単価更新エラー (ItemID: %s): %w", item.ItemID, err)
+			// 単価履歴（item_prices）更新（すでに utils.ParseToDate を利用中）
+			if err := r.updateItemPrice(dbTx, po.SupplierID, normalizedItemID, item.UnitPrice, normalizedOrderDate); err != nil {
+				return fmt.Errorf("単価更新エラー (ItemID: %s): %w", normalizedItemID, err)
 			}
 		}
 	}
@@ -175,17 +180,27 @@ func (r *purchaseOrderRepository) GetAllOrders() ([]model.PurchaseOrder, error) 
 	var orders []model.PurchaseOrder
 	err := r.db.Table("purchase_orders po").
 		Select(`
-			po.order_id, po.order_date, po.supplier_id, s.supplier_name,
-			po.employee_id, e.employee_name, po.shipping_fee, po.status, po.notes
+			po.order_id,
+			po.order_date,
+			po.supplier_id,
+			COALESCE(s.supplier_name, '') AS supplier_name,
+			po.employee_id,
+			COALESCE(e.employee_name, '') AS employee_name,
+			po.shipping_fee,
+			po.status,
+			po.notes,
+			po.created_at,
+			po.updated_at
 		`).
-		Joins("LEFT JOIN suppliers s ON po.supplier_id = s.supplier_id").
-		Joins("LEFT JOIN employees e ON po.employee_id = e.employee_id").
+		Joins("LEFT JOIN suppliers s ON TRIM(po.supplier_id) = TRIM(s.supplier_id)").
+		Joins("LEFT JOIN employees e ON TRIM(po.employee_id) = TRIM(e.employee_id)").
 		Order("po.order_id DESC").
 		Scan(&orders).Error
-
-	return orders, err
+	if err != nil {
+		return nil, err
+	}
+	return orders, nil
 }
-
 func (r *purchaseOrderRepository) UpdateOrderItemReceived(tx *gorm.DB, orderItemID int, receivedAt time.Time) error {
 	dbTx := tx
 	if dbTx == nil {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/repository"
+	"my_parts_app/internal/utils"
 	"time"
 )
 
@@ -16,7 +17,8 @@ type PurchaseOrderService interface {
 }
 
 type purchaseOrderService struct {
-	poRepo repository.PurchaseOrderRepository
+	poRepo   repository.PurchaseOrderRepository
+	itemRepo repository.ItemRepository
 	// stockRepo repository.StockRepository
 }
 
@@ -27,14 +29,23 @@ type purchaseOrderService struct {
 // 	}
 // }
 
-func NewPurchaseOrderService(poRepo repository.PurchaseOrderRepository) PurchaseOrderService {
+func NewPurchaseOrderService(poRepo repository.PurchaseOrderRepository, itemRepo ...repository.ItemRepository) PurchaseOrderService {
+	var ir repository.ItemRepository
+	if len(itemRepo) > 0 {
+		ir = itemRepo[0]
+	}
 	return &purchaseOrderService{
-		poRepo: poRepo,
+		poRepo:   poRepo,
+		itemRepo: ir,
 	}
 }
 
 // CreateOrder 単一の発注登録処理（三層構造対応）
 func (s *purchaseOrderService) CreateOrder(order *model.PurchaseOrder) error {
+	// ID・備考・ステータスのトリミングとデフォルト補完
+	utils.TrimStrings(&order.SupplierID, &order.EmployeeID, &order.Notes, &order.OrderDate)
+	order.Status = utils.DefaultIfEmpty(order.Status, "ORDERED")
+
 	if order.SupplierID == "" || order.EmployeeID == "" {
 		return fmt.Errorf("仕入先および担当従業員は必須です")
 	}
@@ -44,19 +55,31 @@ func (s *purchaseOrderService) CreateOrder(order *model.PurchaseOrder) error {
 
 	totalItemsCount := 0
 	var calculatedShippingFee float64
-	for _, site := range order.Sites {
+	for i := range order.Sites {
+		site := &order.Sites[i]
+		// 現場名・担当者IDの正規化（全角スペース・全角記号の統一）
+		utils.TrimStrings(&site.SiteName, &site.AssignedEmployeeID)
+		if site.SiteName != "" {
+			site.SiteName = utils.NormalizeSymbols(site.SiteName)
+		}
+
 		totalItemsCount += len(site.Items)
-		for _, item := range site.Items {
+		for j := range site.Items {
+			item := &site.Items[j]
+			utils.TrimStrings(&item.ItemID, &item.ItemNotes)
 			calculatedShippingFee += item.ShippingFee
+
+			// 新規品目として品名・型式が送信された場合（ItemIDが空、または明示的に重複検証したいケース）
+			if item.ItemID == "" {
+				if err := s.validateDuplicateItem(item.ItemName, item.ItemNumber); err != nil {
+					return err
+				}
+			}
 		}
 	}
 
 	if totalItemsCount == 0 {
 		return fmt.Errorf("発注明細が1件も指定されていません")
-	}
-
-	if order.Status == "" {
-		order.Status = "ORDERED"
 	}
 
 	if order.ShippingFee == 0 {
@@ -78,6 +101,11 @@ func (s *purchaseOrderService) CreateOrder(order *model.PurchaseOrder) error {
 
 // CreateBulkOrders 現場起点一括発注（仕入先ごとに3層構造の発注データに自動分割して作成）
 func (s *purchaseOrderService) CreateBulkOrders(input *model.BulkCreatePurchaseOrderInput) ([]*model.PurchaseOrder, error) {
+	utils.TrimStrings(&input.EmployeeID, &input.SiteName, &input.AssignedEmployeeID, &input.Notes, &input.OrderDate)
+	if input.SiteName != "" {
+		input.SiteName = utils.NormalizeSymbols(input.SiteName)
+	}
+
 	if input.EmployeeID == "" {
 		return nil, fmt.Errorf("発注担当者は必須です")
 	}
@@ -87,11 +115,13 @@ func (s *purchaseOrderService) CreateBulkOrders(input *model.BulkCreatePurchaseO
 
 	// 1. 明細を SupplierID ごとにグループ化
 	groupedItems := make(map[string][]model.BulkCreatePurchaseItemInput)
-	for _, item := range input.Items {
+	for i := range input.Items {
+		item := &input.Items[i]
+		utils.TrimStrings(&item.SupplierID, &item.ItemID, &item.ItemNotes)
 		if item.SupplierID == "" {
 			return nil, fmt.Errorf("全明細の仕入先を指定してください")
 		}
-		groupedItems[item.SupplierID] = append(groupedItems[item.SupplierID], item)
+		groupedItems[item.SupplierID] = append(groupedItems[item.SupplierID], *item)
 	}
 
 	tx := s.poRepo.GetDB().Begin()
@@ -239,4 +269,40 @@ func (s *purchaseOrderService) ReceiveOrderItem(orderID, orderItemID int, wareho
 	}
 
 	return tx.Commit().Error
+}
+
+// validateDuplicateItem は指定された品名・型式の組み合わせが既存品目マスタに存在するか検証します
+func (s *purchaseOrderService) validateDuplicateItem(itemName, itemNumber string) error {
+	if s.itemRepo == nil {
+		return nil
+	}
+
+	normName := utils.NormalizeText(itemName)
+	normNumber := utils.NormalizeText(itemNumber)
+
+	// 品名が空の場合は品目重複チェックの対象外（必須チェックは別箇所で実施）
+	if normName == "" {
+		return nil
+	}
+
+	existingList, err := s.itemRepo.GetAllItems()
+	if err != nil {
+		return fmt.Errorf("品目マスタの重複確認中にエラーが発生しました: %w", err)
+	}
+
+	for _, existing := range existingList {
+		existingName := utils.NormalizeItemName(existing.ItemName)
+		existingNumber := utils.NormalizeText(existing.ItemNumber)
+
+		if existingName == normName && existingNumber == normNumber {
+			return fmt.Errorf(
+				"品名[%s]と型式[%s]が両方一致する品目がすでに存在します（既存ID: %s）。既存品目を選択してください",
+				existing.ItemName,
+				existing.ItemNumber,
+				existing.ItemID,
+			)
+		}
+	}
+
+	return nil
 }

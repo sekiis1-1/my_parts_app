@@ -21,6 +21,16 @@ func isHyphenOrLongVowel(r rune) bool {
 	return r == '－' || r == '―' || r == '‐' || r == 'ー'
 }
 
+func isKanaOrKanji(r rune) bool {
+	return (r >= 0x3040 && r <= 0x309F) || // ひらがな
+		(r >= 0x30A0 && r <= 0x30FF) || // カタカナ
+		(r >= 0x4E00 && r <= 0x9FFF) // CJK統合漢字
+}
+
+func isAnyHyphenOrLongVowel(r rune) bool {
+	return r == '-' || isHyphenOrLongVowel(r)
+}
+
 // ==========================================
 // 汎用的な変換骨子（ボイラープレートの抽象化）
 // ==========================================
@@ -102,13 +112,33 @@ func NormalizeText(s string) string {
 }
 
 // 品名専用の正規化関数（英数字は半角化しつつ、直前が半角英数字の場合のみハイフンを半角化）
+// 品名専用の正規化関数
+// - 直前が半角英数字: ハイフン・長音類を '-' に統一
+// - 直前がひらがな/カタカナ/漢字: ハイフン・長音類を 'ー' に統一
 func NormalizeItemName(str string) string {
 	cleaned := NormalizeSymbols(str)
 	halfAlpha := ToHalfWidthAlphanumeric(cleaned)
 
-	return mapRunesWithContext(halfAlpha, func(current, prev rune) bool {
-		return isHyphenOrLongVowel(current) && isHalfWidthAlphanumeric(prev)
-	}, '-')
+	runes := []rune(halfAlpha)
+	var result strings.Builder
+	result.Grow(len(halfAlpha))
+
+	for i, r := range runes {
+		if i > 0 && isAnyHyphenOrLongVowel(r) {
+			prev := runes[i-1]
+			if isHalfWidthAlphanumeric(prev) {
+				result.WriteRune('-')
+				continue
+			}
+			if isKanaOrKanji(prev) {
+				result.WriteRune('ー')
+				continue
+			}
+		}
+		result.WriteRune(r)
+	}
+
+	return result.String()
 }
 
 // 削除したいキーワードのスライスから、高速な strings.NewReplacer を動的に生成するヘルパー

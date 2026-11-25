@@ -23,7 +23,8 @@ type CsvHandler struct {
 	itemService     service.ItemService
 	// stockService     service.StockService
 	// assetService     service.AssetService
-	makerService service.MakerService
+	makerService         service.MakerService
+	purchaseOrderService service.PurchaseOrderService
 }
 
 func NewCsvHandler(
@@ -35,6 +36,7 @@ func NewCsvHandler(
 	// stockService service.StockService,
 	// assetService service.AssetService,
 	makerService service.MakerService,
+	purchaseOrderService service.PurchaseOrderService,
 ) *CsvHandler {
 	return &CsvHandler{
 		categoryService: categoryService,
@@ -44,8 +46,113 @@ func NewCsvHandler(
 		itemService:     itemService,
 		// stockService:     stockService,
 		// assetService:     assetService,
-		makerService: makerService,
+		makerService:         makerService,
+		purchaseOrderService: purchaseOrderService,
 	}
+}
+
+// csvRowReader はヘッダー行の列名から安全に値を取得するヘルパーです
+type csvRowReader struct {
+	row      []string
+	colIndex map[string]int
+}
+
+func newCSVRowReader(header []string, row []string) *csvRowReader {
+	idxMap := make(map[string]int, len(header))
+	for i, h := range header {
+		trimmed := strings.TrimSpace(strings.TrimPrefix(h, "\uFEFF"))
+		if trimmed != "" {
+			idxMap[trimmed] = i
+			idxMap[strings.ToLower(trimmed)] = i
+		}
+	}
+	return &csvRowReader{
+		row:      row,
+		colIndex: idxMap,
+	}
+}
+
+// Get は候補列名（日本語/英語）を優先検索し、見つからなければ fallbackIdx の列を返します
+func (r *csvRowReader) Get(keys []string, fallbackIdx int) string {
+	for _, k := range keys {
+		if idx, ok := r.colIndex[k]; ok && idx < len(r.row) {
+			return strings.TrimSpace(r.row[idx])
+		}
+		if idx, ok := r.colIndex[strings.ToLower(k)]; ok && idx < len(r.row) {
+			return strings.TrimSpace(r.row[idx])
+		}
+	}
+	if fallbackIdx >= 0 && fallbackIdx < len(r.row) {
+		return strings.TrimSpace(r.row[fallbackIdx])
+	}
+	return ""
+}
+
+func isAllEmptyRow(row []string) bool {
+	for _, cell := range row {
+		if strings.TrimSpace(cell) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func parseIntWithDefault(raw string, defaultVal int) (int, error) {
+	cleaned := strings.TrimSpace(strings.ReplaceAll(raw, ",", ""))
+	if cleaned == "" {
+		return defaultVal, nil
+	}
+	v, err := strconv.Atoi(cleaned)
+	if err != nil {
+		return 0, fmt.Errorf("数値変換エラー (%s): %w", raw, err)
+	}
+	return v, nil
+}
+
+func parseFloatWithDefault(raw string, defaultVal float64) (float64, error) {
+	if strings.TrimSpace(raw) == "" {
+		return defaultVal, nil
+	}
+	v, err := utils.ParseCurrencyString(raw)
+	if err != nil {
+		return 0, fmt.Errorf("小数/金額変換エラー (%s): %w", raw, err)
+	}
+	return v, nil
+}
+
+func parseBoolFlexible(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "t", "yes", "y", "真", "はい":
+		return true
+	default:
+		return false
+	}
+}
+
+func parseNullableTime(raw string) (*time.Time, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	t, err := utils.ParseFlexibleDate(trimmed)
+	if err != nil {
+		return nil, fmt.Errorf("日時変換エラー (%s): %w", trimmed, err)
+	}
+	return &t, nil
+}
+
+func formatTimePtr(t *time.Time, layout string) string {
+	if t == nil || t.IsZero() {
+		return ""
+	}
+	return t.Format(layout)
+}
+
+func formatTimeVal(t time.Time, layout string) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format(layout)
 }
 
 // HandleExport CSVエクスポート
@@ -62,41 +169,41 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", fileName))
 
 	// UTF-8 BOM の書き込み (Excelの文字化け対策)
-	w.Write([]byte{0xEF, 0xBB, 0xBF})
+	_, _ = w.Write([]byte{0xEF, 0xBB, 0xBF})
 
 	writer := csv.NewWriter(w)
 	defer writer.Flush()
 
-	var err error // ★ switch 文および後続のエラーチェック用
+	var err error
 
 	switch targetType {
-	// --- 独立マスタのエクスポート ---
 	case "categories":
-		categories, err := h.categoryService.GetAllCategories()
+		var categories []model.Category
+		categories, err = h.categoryService.GetAllCategories()
 		if err == nil {
-			writer.Write([]string{"カテゴリID", "カテゴリ名"})
+			_ = writer.Write([]string{"category_id", "category_name"})
 			for _, c := range categories {
-				writer.Write([]string{c.CategoryID, c.CategoryName})
+				_ = writer.Write([]string{c.CategoryID, c.CategoryName})
 			}
 		}
 
-	// --- 中分類マスタ エクスポート ---
 	case "sub_categories":
-		subCategories, err := h.categoryService.GetAllSubCategories()
+		var subCategories []model.SubCategory
+		subCategories, err = h.categoryService.GetAllSubCategories()
 		if err == nil {
-			writer.Write([]string{"中分類ID", "大分類ID", "中分類名"})
+			_ = writer.Write([]string{"sub_category_id", "category_id", "sub_category_name"})
 			for _, sub := range subCategories {
-				writer.Write([]string{sub.SubCategoryID, sub.CategoryID, sub.SubCategoryName})
+				_ = writer.Write([]string{sub.SubCategoryID, sub.CategoryID, sub.SubCategoryName})
 			}
 		}
 
-	// --- 小分類マスタ エクスポート ---
 	case "small_categories":
-		smallCategories, err := h.categoryService.GetAllSmallCategories()
+		var smallCategories []model.SmallCategory
+		smallCategories, err = h.categoryService.GetAllSmallCategories()
 		if err == nil {
-			writer.Write([]string{"小分類ID", "中分類ID", "小分類名", "ソート順", "備考"})
+			_ = writer.Write([]string{"small_category_id", "sub_category_id", "small_category_name", "sort_num", "notes"})
 			for _, sm := range smallCategories {
-				writer.Write([]string{
+				_ = writer.Write([]string{
 					sm.SmallCategoryID,
 					sm.SubCategoryID,
 					sm.SmallCategoryName,
@@ -107,11 +214,12 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 		}
 
 	case "suppliers":
-		suppliers, err := h.supplierService.GetAllSuppliers()
+		var suppliers []model.Supplier
+		suppliers, err = h.supplierService.GetAllSuppliers()
 		if err == nil {
-			writer.Write([]string{"仕入先ID", "仕入先名", "担当者名", "電話番号", "メールアドレス", "住所"})
+			_ = writer.Write([]string{"supplier_id", "supplier_name", "contact_person", "phone", "email", "notes"})
 			for _, s := range suppliers {
-				writer.Write([]string{
+				_ = writer.Write([]string{
 					s.SupplierID,
 					s.SupplierName,
 					s.ContactPerson,
@@ -121,60 +229,50 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 				})
 			}
 		}
-	// case "warehouses":
-	// 	warehouses, err := h.warehouseService.GetAllWarehouses()
-	// 	if err != nil {
-	// 		http.Error(w, err.Error(), http.StatusInternalServerError)
-	// 		return
-	// 	}
-	// 	writer.Write([]string{"倉庫ID", "倉庫名"})
-	// 	for _, wHouse := range warehouses {
-	// 		writer.Write([]string{
-	// 			wHouse.WarehouseID,
-	// 			wHouse.WarehouseName,
-	// 		})
-	// 	}
+
 	case "employees":
-		employees, err := h.employeeService.GetAllEmployees()
+		var employees []model.Employee
+		employees, err = h.employeeService.GetAllEmployees()
 		if err == nil {
-			writer.Write([]string{"従業員ID", "従業員名"})
+			_ = writer.Write([]string{"employee_id", "employee_name"})
 			for _, e := range employees {
-				writer.Write([]string{e.EmployeeID, e.EmployeeName})
+				_ = writer.Write([]string{e.EmployeeID, e.EmployeeName})
 			}
 		}
 
 	case "makers":
-		makers, err := h.makerService.GetAllMakers()
+		var makers []model.Maker
+		makers, err = h.makerService.GetAllMakers()
 		if err == nil {
-			writer.Write([]string{"メーカーID", "メーカー名"})
+			_ = writer.Write([]string{"maker_id", "maker_name"})
 			for _, m := range makers {
-				writer.Write([]string{m.MakerID, m.MakerName})
+				_ = writer.Write([]string{m.MakerID, m.MakerName})
 			}
 		}
 
 	case "items":
-		items, err := h.itemService.GetAllItems()
+		var items []model.Item
+		items, err = h.itemService.GetAllItems()
 		if err == nil {
-			writer.Write([]string{
-				"品目コード",
-				"小分類ID",
-				"品目タイプ",
-				"メーカー",
-				"品名",
-				"型式",
-				"補足",
-				"単位",
-				"売価",
-				"売価更新日",
-				"発注点",
-				"個体管理対象",
+			_ = writer.Write([]string{
+				"item_id",
+				"small_category_id",
+				"item_type",
+				"maker",
+				"item_name",
+				"item_number",
+				"notes",
+				"unit",
+				"selling_price",
+				"selling_price_updated_at",
+				"reorder_point",
+				"is_asset_managed",
+				"created_at",
+				"updated_at",
+				"small_category_name",
 			})
 			for _, item := range items {
-				updatedAtStr := ""
-				if item.SellingPriceUpdatedAt != nil && !item.SellingPriceUpdatedAt.IsZero() {
-					updatedAtStr = item.SellingPriceUpdatedAt.Format("2006-01-02 15:04:05")
-				}
-				writer.Write([]string{
+				_ = writer.Write([]string{
 					item.ItemID,
 					item.SmallCategoryID,
 					item.ItemType,
@@ -184,48 +282,14 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 					item.Notes,
 					item.Unit,
 					fmt.Sprintf("%.2f", item.SellingPrice),
-					updatedAtStr,
+					formatTimePtr(item.SellingPriceUpdatedAt, "2006-01-02 15:04:05"),
 					strconv.Itoa(item.ReorderPoint),
-					fmt.Sprintf("%t", item.IsAssetManaged),
+					strconv.FormatBool(item.IsAssetManaged),
+					formatTimeVal(item.CreatedAt, "2006-01-02 15:04:05"),
+					formatTimeVal(item.UpdatedAt, "2006-01-02 15:04:05"),
+					item.SmallCategoryName,
 				})
 			}
-
-			// case "stocks":
-			// 	stocks, err := h.stockService.GetStocks("", "")
-			// 	if err != nil {
-			// 		http.Error(w, err.Error(), http.StatusInternalServerError)
-			// 		return
-			// 	}
-			// 	writer.Write([]string{"倉庫ID", "倉庫名", "品目コード", "品名", "現在庫数", "棚番"})
-			// 	for _, s := range stocks {
-			// 		writer.Write([]string{
-			// 			s.WarehouseID,
-			// 			s.WarehouseName,
-			// 			s.ItemID,
-			// 			s.ItemName,
-			// 			fmt.Sprintf("%d", s.CurrentStock),
-			// 			s.RackLocation,
-			// 		})
-			// 	}
-
-			// case "assets":
-			// 	assets, err := h.assetService.GetAssets("")
-			// 	if err != nil {
-			// 		http.Error(w, err.Error(), http.StatusInternalServerError)
-			// 		return
-			// 	}
-			// 	writer.Write([]string{"資産ID", "品目コード", "品名", "シリアル番号", "ステータス", "使用者ID", "使用者名"})
-			// 	for _, a := range assets {
-			// 		writer.Write([]string{
-			// 			a.AssetID,
-			// 			a.ItemID,
-			// 			a.ItemName,
-			// 			a.SerialNumber,
-			// 			a.Status,
-			// 			a.EmployeeID,
-			// 			a.EmployeeName,
-			// 		})
-			// 	}
 		}
 
 	case "supplier_items":
@@ -233,6 +297,15 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 
 	case "item_prices":
 		err = h.exportItemPrices(writer)
+
+	case "purchase_orders":
+		err = h.exportPurchaseOrders(writer)
+
+	case "purchase_order_sites":
+		err = h.exportPurchaseOrderSites(writer)
+
+	case "purchase_order_items":
+		err = h.exportPurchaseOrderItems(writer)
 
 	default:
 		http.Error(w, "無効なデータ種別です", http.StatusBadRequest)
@@ -261,16 +334,14 @@ func (h *CsvHandler) HandleImport(w http.ResponseWriter, r *http.Request) {
 
 	// UTF-8 BOM除去処理
 	buf := new(bytes.Buffer)
-	io.Copy(buf, file)
+	_, _ = io.Copy(buf, file)
 	content := bytes.TrimPrefix(buf.Bytes(), []byte{0xEF, 0xBB, 0xBF})
 
 	reader := csv.NewReader(bytes.NewReader(content))
-
 	reader.LazyQuotes = true    // クォート囲みの揺れを許容
 	reader.FieldsPerRecord = -1 // 行ごとの列数不一致を許容
 
 	records, err := reader.ReadAll()
-
 	if err != nil {
 		http.Error(w, fmt.Sprintf("CSVの読み込み解析エラー: %v (※ファイルがUTF-8で保存されているか確認してください)", err), http.StatusBadRequest)
 		return
@@ -280,30 +351,34 @@ func (h *CsvHandler) HandleImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// ヘッダー行を除くデータ行
+	header := records[0]
 	dataRows := records[1:]
 
 	switch targetType {
 	case "categories":
-		err = h.importCategories(dataRows)
+		err = h.importCategories(header, dataRows)
 	case "sub_categories":
-		err = h.importSubCategories(dataRows)
+		err = h.importSubCategories(header, dataRows)
 	case "small_categories":
-		err = h.importSmallCategories(dataRows)
+		err = h.importSmallCategories(header, dataRows)
 	case "suppliers":
-		err = h.importSuppliers(dataRows)
-	// case "warehouses":
-	// 	err = h.importWarehouses(dataRows)
+		err = h.importSuppliers(header, dataRows)
 	case "employees":
-		err = h.importEmployees(dataRows)
+		err = h.importEmployees(header, dataRows)
 	case "makers":
-		err = h.importMakers(dataRows)
+		err = h.importMakers(header, dataRows)
 	case "items":
-		err = h.importItems(dataRows)
+		err = h.importItems(header, dataRows)
 	case "supplier_items":
-		err = h.importSupplierItems(dataRows)
+		err = h.importSupplierItems(header, dataRows)
 	case "item_prices":
-		err = h.importItemPrices(dataRows)
+		err = h.importItemPrices(header, dataRows)
+	case "purchase_orders":
+		err = h.importPurchaseOrders(header, dataRows)
+	case "purchase_order_sites":
+		err = h.importPurchaseOrderSites(header, dataRows)
+	case "purchase_order_items":
+		err = h.importPurchaseOrderItems(header, dataRows)
 	default:
 		http.Error(w, "指定されたデータ種別のインポートは未対応です", http.StatusBadRequest)
 		return
@@ -315,7 +390,7 @@ func (h *CsvHandler) HandleImport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("CSVインポート処理が正常に完了しました"))
+	_, _ = w.Write([]byte("CSVインポート処理が正常に完了しました"))
 }
 
 func (h *CsvHandler) exportSupplierItems(writer *csv.Writer) error {
@@ -324,77 +399,214 @@ func (h *CsvHandler) exportSupplierItems(writer *csv.Writer) error {
 		return err
 	}
 
-	writer.Write([]string{
-		"仕入先ID",
-		"品目コード",
-		"仕入先品番",
-		"標準納入日数",
-		"最小発注数量",
-		"梱包単位数量",
-		"メイン仕入先フラグ",
-		"初期仕入単価",
+	_ = writer.Write([]string{
+		"supplier_id",
+		"item_id",
+		"supplier_item_number",
+		"lead_time_days",
+		"min_order_qty",
+		"packing_unit_qty",
+		"is_primary",
+		"latest_purchase_price",
 	})
 
 	for _, item := range items {
-		writer.Write([]string{
+		_ = writer.Write([]string{
 			item.SupplierID,
 			item.ItemID,
 			item.SupplierItemNumber,
 			strconv.Itoa(item.LeadTimeDays),
 			strconv.Itoa(item.MinOrderQty),
 			strconv.Itoa(item.PackingUnitQty),
-			fmt.Sprintf("%t", item.IsPrimary),
+			strconv.FormatBool(item.IsPrimary),
 			fmt.Sprintf("%.2f", item.LatestPurchasePrice),
 		})
 	}
 	return nil
 }
 
-// 2. 仕入単価改定履歴 (item_prices) エクスポート
-// ==========================================
 func (h *CsvHandler) exportItemPrices(writer *csv.Writer) error {
 	prices, err := h.supplierService.GetAllItemPrices()
 	if err != nil {
 		return err
 	}
 
-	writer.Write([]string{
-		"単価履歴ID",
-		"仕入先ID",
-		"品目コード",
-		"仕入単価",
-		"適用開始日",
-		"改定理由",
+	_ = writer.Write([]string{
+		"price_id",
+		"supplier_id",
+		"item_id",
+		"purchase_price",
+		"start_date",
+		"revision_reason",
+		"created_at",
+		"updated_at",
 	})
 
 	for _, p := range prices {
-		startDateStr := ""
-		if !p.StartDate.IsZero() {
-			startDateStr = p.StartDate.Format("2006-01-02")
-		}
-
-		writer.Write([]string{
+		_ = writer.Write([]string{
 			strconv.Itoa(p.PriceID),
 			p.SupplierID,
 			p.ItemID,
 			fmt.Sprintf("%.2f", p.PurchasePrice),
-			startDateStr,
+			formatTimeVal(p.StartDate, "2006-01-02"),
 			p.RevisionReason,
+			formatTimeVal(p.CreatedAt, "2006-01-02 15:04:05"),
+			formatTimeVal(p.UpdatedAt, "2006-01-02 15:04:05"),
 		})
 	}
 	return nil
 }
 
-// --- 独立マスタ別インポート処理 ---
+func (h *CsvHandler) exportPurchaseOrders(writer *csv.Writer) error {
+	orders, err := h.purchaseOrderService.GetAllOrders()
+	if err != nil {
+		return err
+	}
 
-func (h *CsvHandler) importCategories(rows [][]string) error {
-	for i, row := range rows {
-		if len(row) < 2 {
-			return fmt.Errorf("%d行目: 列数が不足しています", i+2)
+	_ = writer.Write([]string{
+		"order_id",
+		"order_date",
+		"supplier_id",
+		"employee_id",
+		"shipping_fee",
+		"status",
+		"notes",
+		"created_at",
+		"updated_at",
+		"supplier_name",
+		"employee_name",
+	})
+
+	for _, o := range orders {
+		_ = writer.Write([]string{
+			strconv.Itoa(o.OrderID),
+			o.OrderDate,
+			o.SupplierID,
+			o.EmployeeID,
+			fmt.Sprintf("%.2f", o.ShippingFee),
+			o.Status,
+			o.Notes,
+			formatTimeVal(o.CreatedAt, "2006-01-02 15:04:05"),
+			formatTimeVal(o.UpdatedAt, "2006-01-02 15:04:05"),
+			o.SupplierName,
+			o.EmployeeName,
+		})
+	}
+	return nil
+}
+
+func (h *CsvHandler) exportPurchaseOrderSites(writer *csv.Writer) error {
+	orders, err := h.purchaseOrderService.GetAllOrders()
+	if err != nil {
+		return err
+	}
+
+	_ = writer.Write([]string{
+		"order_site_id",
+		"order_id",
+		"site_name",
+		"assigned_employee_id",
+		"created_at",
+		"updated_at",
+		"assigned_employee_name",
+	})
+
+	for _, o := range orders {
+		detail, err := h.purchaseOrderService.GetOrderByID(o.OrderID)
+		if err != nil || detail == nil {
+			continue
 		}
+		for _, s := range detail.Sites {
+			if s.OrderSiteID == 0 {
+				continue
+			}
+			_ = writer.Write([]string{
+				strconv.Itoa(s.OrderSiteID),
+				strconv.Itoa(s.OrderID),
+				s.SiteName,
+				s.AssignedEmployeeID,
+				formatTimeVal(s.CreatedAt, "2006-01-02 15:04:05"),
+				formatTimeVal(s.UpdatedAt, "2006-01-02 15:04:05"),
+				s.AssignedEmployeeName,
+			})
+		}
+	}
+	return nil
+}
+
+func (h *CsvHandler) exportPurchaseOrderItems(writer *csv.Writer) error {
+	orders, err := h.purchaseOrderService.GetAllOrders()
+	if err != nil {
+		return err
+	}
+
+	_ = writer.Write([]string{
+		"order_item_id",
+		"order_id",
+		"order_site_id",
+		"item_id",
+		"quantity",
+		"unit_price",
+		"shipping_fee",
+		"received_at",
+		"shipped_at",
+		"item_notes",
+		"created_at",
+		"updated_at",
+		"maker",
+		"item_name",
+		"item_number",
+		"unit",
+	})
+
+	for _, o := range orders {
+		detail, err := h.purchaseOrderService.GetOrderByID(o.OrderID)
+		if err != nil || detail == nil {
+			continue
+		}
+		for _, s := range detail.Sites {
+			for _, item := range s.Items {
+				siteIDStr := ""
+				if item.OrderSiteID != nil {
+					siteIDStr = strconv.Itoa(*item.OrderSiteID)
+				}
+				_ = writer.Write([]string{
+					strconv.Itoa(item.OrderItemID),
+					strconv.Itoa(item.OrderID),
+					siteIDStr,
+					item.ItemID,
+					strconv.Itoa(item.Quantity),
+					fmt.Sprintf("%.2f", item.UnitPrice),
+					fmt.Sprintf("%.2f", item.ShippingFee),
+					formatTimePtr(item.ReceivedAt, "2006-01-02 15:04:05"),
+					formatTimePtr(item.ShippedAt, "2006-01-02 15:04:05"),
+					item.ItemNotes,
+					formatTimeVal(item.CreatedAt, "2006-01-02 15:04:05"),
+					formatTimeVal(item.UpdatedAt, "2006-01-02 15:04:05"),
+					item.Maker,
+					item.ItemName,
+					item.ItemNumber,
+					item.Unit,
+				})
+			}
+		}
+	}
+	return nil
+}
+
+// --- 独立マスタ別インポート処理 ---
+func (h *CsvHandler) importCategories(header []string, rows [][]string) error {
+	for i, row := range rows {
+		if isAllEmptyRow(row) {
+			continue
+		}
+		rr := newCSVRowReader(header, row)
 		cat := model.Category{
-			CategoryID:   row[0],
-			CategoryName: row[1],
+			CategoryID:   rr.Get([]string{"category_id", "カテゴリID"}, 0),
+			CategoryName: rr.Get([]string{"category_name", "カテゴリ名"}, 1),
+		}
+		if cat.CategoryID == "" || cat.CategoryName == "" {
+			return fmt.Errorf("%d行目: カテゴリIDとカテゴリ名は必須です", i+2)
 		}
 		if err := h.categoryService.UpsertCategory(&cat); err != nil {
 			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, cat.CategoryID, err)
@@ -403,16 +615,19 @@ func (h *CsvHandler) importCategories(rows [][]string) error {
 	return nil
 }
 
-// 【追加】中分類インポート関数
-func (h *CsvHandler) importSubCategories(rows [][]string) error {
+func (h *CsvHandler) importSubCategories(header []string, rows [][]string) error {
 	for i, row := range rows {
-		if len(row) < 3 {
-			return fmt.Errorf("%d行目: 列数が不足しています (中分類ID, 大分類ID, 中分類名が必要)", i+2)
+		if isAllEmptyRow(row) {
+			continue
 		}
+		rr := newCSVRowReader(header, row)
 		subCat := model.SubCategory{
-			SubCategoryID:   row[0],
-			CategoryID:      row[1],
-			SubCategoryName: row[2],
+			SubCategoryID:   rr.Get([]string{"sub_category_id", "中分類ID"}, 0),
+			CategoryID:      rr.Get([]string{"category_id", "大分類ID"}, 1),
+			SubCategoryName: rr.Get([]string{"sub_category_name", "中分類名"}, 2),
+		}
+		if subCat.SubCategoryID == "" || subCat.CategoryID == "" || subCat.SubCategoryName == "" {
+			return fmt.Errorf("%d行目: 中分類ID・大分類ID・中分類名は必須です", i+2)
 		}
 		if err := h.categoryService.UpsertSubCategory(&subCat); err != nil {
 			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, subCat.SubCategoryID, err)
@@ -421,35 +636,26 @@ func (h *CsvHandler) importSubCategories(rows [][]string) error {
 	return nil
 }
 
-// 【追加】小分類インポート関数
-func (h *CsvHandler) importSmallCategories(rows [][]string) error {
+func (h *CsvHandler) importSmallCategories(header []string, rows [][]string) error {
 	for i, row := range rows {
-		if len(row) < 3 {
-			return fmt.Errorf("%d行目: 列数が不足しています (小分類ID, 中分類ID, 小分類名が必要)", i+2)
+		if isAllEmptyRow(row) {
+			continue
 		}
-
-		sortNum := 0
-		if len(row) > 3 && row[3] != "" {
-			var err error
-			sortNum, err = strconv.Atoi(row[3])
-			if err != nil {
-				return fmt.Errorf("%d行目: ソート順は数値で指定してください", i+2)
-			}
+		rr := newCSVRowReader(header, row)
+		sortNum, err := parseIntWithDefault(rr.Get([]string{"sort_num", "ソート順"}, 3), 0)
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
 		}
-
-		notes := ""
-		if len(row) > 4 {
-			notes = row[4]
-		}
-
 		smallCat := model.SmallCategory{
-			SmallCategoryID:   row[0],
-			SubCategoryID:     row[1],
-			SmallCategoryName: row[2],
+			SmallCategoryID:   rr.Get([]string{"small_category_id", "小分類ID"}, 0),
+			SubCategoryID:     rr.Get([]string{"sub_category_id", "中分類ID"}, 1),
+			SmallCategoryName: rr.Get([]string{"small_category_name", "小分類名"}, 2),
 			SortNum:           sortNum,
-			Notes:             notes,
+			Notes:             rr.Get([]string{"notes", "備考"}, 4),
 		}
-
+		if smallCat.SmallCategoryID == "" || smallCat.SubCategoryID == "" || smallCat.SmallCategoryName == "" {
+			return fmt.Errorf("%d行目: 小分類ID・中分類ID・小分類名は必須です", i+2)
+		}
 		if err := h.categoryService.UpsertSmallCategory(&smallCat); err != nil {
 			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, smallCat.SmallCategoryID, err)
 		}
@@ -457,28 +663,23 @@ func (h *CsvHandler) importSmallCategories(rows [][]string) error {
 	return nil
 }
 
-func (h *CsvHandler) importSuppliers(rows [][]string) error {
+func (h *CsvHandler) importSuppliers(header []string, rows [][]string) error {
 	for i, row := range rows {
-		if len(row) < 2 {
-			return fmt.Errorf("%d行目: 列数が不足しています", i+2)
+		if isAllEmptyRow(row) {
+			continue
 		}
+		rr := newCSVRowReader(header, row)
 		sup := model.Supplier{
-			SupplierID:   row[0],
-			SupplierName: row[1],
+			SupplierID:    rr.Get([]string{"supplier_id", "仕入先ID"}, 0),
+			SupplierName:  rr.Get([]string{"supplier_name", "仕入先名"}, 1),
+			ContactPerson: rr.Get([]string{"contact_person", "担当者名"}, 2),
+			Phone:         rr.Get([]string{"phone", "電話番号"}, 3),
+			Email:         rr.Get([]string{"email", "メールアドレス"}, 4),
+			Notes:         rr.Get([]string{"notes", "備考", "住所"}, 5),
 		}
-		if len(row) > 2 {
-			sup.ContactPerson = row[2]
+		if sup.SupplierID == "" || sup.SupplierName == "" {
+			return fmt.Errorf("%d行目: 仕入先IDと仕入先名は必須です", i+2)
 		}
-		if len(row) > 3 {
-			sup.Phone = row[3]
-		}
-		if len(row) > 4 {
-			sup.Email = row[4]
-		}
-		if len(row) > 5 {
-			sup.Notes = row[5]
-		}
-
 		if err := h.supplierService.UpsertSupplier(&sup); err != nil {
 			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, sup.SupplierID, err)
 		}
@@ -503,16 +704,19 @@ func (h *CsvHandler) importSuppliers(rows [][]string) error {
 // 	return nil
 // }
 
-func (h *CsvHandler) importEmployees(rows [][]string) error {
+func (h *CsvHandler) importEmployees(header []string, rows [][]string) error {
 	for i, row := range rows {
-		if len(row) < 2 {
-			return fmt.Errorf("%d行目: 列数が不足しています", i+2)
+		if isAllEmptyRow(row) {
+			continue
 		}
+		rr := newCSVRowReader(header, row)
 		emp := model.Employee{
-			EmployeeID:   row[0],
-			EmployeeName: row[1],
+			EmployeeID:   rr.Get([]string{"employee_id", "従業員ID"}, 0),
+			EmployeeName: rr.Get([]string{"employee_name", "従業員名"}, 1),
 		}
-
+		if emp.EmployeeID == "" || emp.EmployeeName == "" {
+			return fmt.Errorf("%d行目: 従業員IDと従業員名は必須です", i+2)
+		}
 		if err := h.employeeService.UpsertEmployee(&emp); err != nil {
 			return fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, emp.EmployeeID, err)
 		}
@@ -520,16 +724,14 @@ func (h *CsvHandler) importEmployees(rows [][]string) error {
 	return nil
 }
 
-func (h *CsvHandler) importMakers(rows [][]string) error {
+func (h *CsvHandler) importMakers(header []string, rows [][]string) error {
 	for i, row := range rows {
-		getCol := func(idx int) string {
-			if idx < len(row) {
-				return strings.TrimSpace(row[idx])
-			}
-			return ""
+		if isAllEmptyRow(row) {
+			continue
 		}
-		makerID := getCol(0)
-		makerName := getCol(1)
+		rr := newCSVRowReader(header, row)
+		makerID := rr.Get([]string{"maker_id", "メーカーID"}, 0)
+		makerName := rr.Get([]string{"maker_name", "メーカー名"}, 1)
 		if makerID == "" && makerName == "" {
 			continue
 		}
@@ -541,76 +743,83 @@ func (h *CsvHandler) importMakers(rows [][]string) error {
 	return nil
 }
 
-// importItems 品目マスタのCSVインポート処理
-func (h *CsvHandler) importItems(rows [][]string) error {
+func (h *CsvHandler) importItems(header []string, rows [][]string) error {
+	existingItems, err := h.itemService.GetAllItems()
+	if err != nil {
+		return fmt.Errorf("既存品目マスタの取得に失敗しました: %w", err)
+	}
+
+	var skippedMessages []string
+	importedCount := 0
+
 	for i, row := range rows {
-		getCol := func(idx int) string {
-			if idx < len(row) {
-				return strings.TrimSpace(row[idx])
-			}
-			return ""
+		if isAllEmptyRow(row) {
+			continue
 		}
+		rr := newCSVRowReader(header, row)
 
-		itemNameTrimmed := utils.NormalizeText(getCol(4))
-		itemNumberTrimmed := utils.NormalizeText(getCol(5))
+		rawName := rr.Get([]string{"item_name", "品名"}, 4)
+		rawNumber := rr.Get([]string{"item_number", "型式"}, 5)
+		normName := utils.NormalizeItemName(rawName)
+		normNumber := utils.NormalizeText(rawNumber)
 
-		// 品名・型式の両方が空の場合はスキップ
-		if itemNameTrimmed == "" && itemNumberTrimmed == "" {
+		if normName == "" && normNumber == "" {
+			continue
+		}
+		if rr.Get([]string{"item_id"}, 0) == "item_id" || utils.NormalizeText(rawName) == "品名" {
 			continue
 		}
 
-		// 途中に混入した見出し・ヘッダー行の自動スキップ
-		if getCol(0) == "item_id" || itemNameTrimmed == "品名" || getCol(12) == "supplier_name" {
+		itemID := rr.Get([]string{"item_id", "品目コード"}, 0)
+
+		// 品名・型式の両方が既存品目と重複する場合は無視して次行へ
+		if dup := findDuplicateItem(existingItems, itemID, normName, normNumber); dup != nil {
+			skippedMessages = append(skippedMessages, fmt.Sprintf(
+				"%d行目: 品名[%s] / 型式[%s] (既存ID: %s)",
+				i+2,
+				dup.ItemName,
+				dup.ItemNumber,
+				dup.ItemID,
+			))
 			continue
 		}
 
-		itemID := getCol(0)
-		smallCategoryID := getCol(1)
-		if smallCategoryID == "" {
-			smallCategoryID = "NOT"
-		}
+		smallCategoryID := utils.DefaultIfEmpty(rr.Get([]string{"small_category_id", "小分類ID"}, 1), "NOT")
+		itemType := utils.DefaultIfEmpty(rr.Get([]string{"item_type", "品目タイプ"}, 2), "PARTS")
 
-		itemType := getCol(2)
-		if itemType == "" {
-			itemType = "PARTS"
-		}
-
-		// 1. メーカー名の検証・照合・自動登録
-		rawMaker := getCol(3)
+		rawMaker := rr.Get([]string{"maker", "メーカー"}, 3)
 		verifiedMakerName, err := h.makerService.ValidateAndGetMakerName(rawMaker)
 		if err != nil {
 			return fmt.Errorf("%d行目: メーカー名検証エラー [%s]: %w", i+2, rawMaker, err)
 		}
 
-		// 2. 仕入先名（13列目/インデックス12）から仕入先IDを動的検証・取得
-		rawSupplier := getCol(12)
+		rawSupplier := rr.Get([]string{"supplier_name", "仕入先名", "supplier_id", "仕入先ID"}, 12)
 		supplierID, err := h.supplierService.ValidateAndGetSupplierID(rawSupplier)
 		if err != nil {
-			return fmt.Errorf("%d行目: 仕入先名検証エラー [%s]: %w", i+2, rawSupplier, err)
+			return fmt.Errorf("%d行目: 仕入先検証エラー [%s]: %w", i+2, rawSupplier, err)
 		}
 
-		notes := getCol(6)
-		unit := getCol(7)
-		if unit == "" {
-			unit = "個"
+		notes := rr.Get([]string{"notes", "補足", "備考"}, 6)
+		unit := utils.DefaultIfEmpty(rr.Get([]string{"unit", "単位"}, 7), "個")
+
+		rawPriceStr := rr.Get([]string{"purchase_price", "仕入値", "selling_price", "売価"}, 8)
+		purchasePrice, err := parseFloatWithDefault(rawPriceStr, 0.0)
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
 		}
 
-		// 3. 仕入値の取得・パース
-		purchasePrice := 0.0
-		if rawPrice := getCol(8); rawPrice != "" {
-			parsedPrice, err := utils.ParseCurrencyString(rawPrice)
+		var sellingPrice float64
+		if rawSelling := rr.Get([]string{"selling_price", "売価"}, -1); rawSelling != "" {
+			sellingPrice, err = parseFloatWithDefault(rawSelling, 0.0)
 			if err != nil {
-				return fmt.Errorf("%d行目: 単価パースエラー [%s]: %w", i+2, rawPrice, err)
+				return fmt.Errorf("%d行目: %w", i+2, err)
 			}
-			purchasePrice = parsedPrice
+		} else {
+			sellingPrice = math.Round(purchasePrice * 1.7)
 		}
 
-		// ★ 売価未確定のため仕入れ値の1.7倍を代入（四捨五入）
-		sellingPrice := math.Round(purchasePrice * 1.7)
-
-		// 4. 仕入値更新日（和暦 R8.9.1 / 西暦 両対応）のパース
 		var sellingPriceUpdatedAt time.Time
-		if rawDate := getCol(9); rawDate != "" {
+		if rawDate := rr.Get([]string{"selling_price_updated_at", "売価更新日", "仕入値更新日"}, 9); rawDate != "" {
 			parsedDate, err := utils.ParseFlexibleDate(rawDate)
 			if err != nil {
 				return fmt.Errorf("%d行目: 日付パースエラー [%s]: %w", i+2, rawDate, err)
@@ -618,23 +827,17 @@ func (h *CsvHandler) importItems(rows [][]string) error {
 			sellingPriceUpdatedAt = parsedDate
 		}
 
-		reorderPoint := 0
-		if rawRP := getCol(10); rawRP != "" {
-			if rp, err := strconv.Atoi(rawRP); err == nil {
-				reorderPoint = rp
-			}
+		reorderPoint, err := parseIntWithDefault(rr.Get([]string{"reorder_point", "発注点"}, 10), 0)
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
 		}
 
-		isAssetManaged := false
-		if rawAsset := strings.ToLower(getCol(11)); rawAsset != "" {
-			isAssetManaged = rawAsset == "1" || rawAsset == "true" || rawAsset == "真"
-		}
+		isAssetManaged := parseBoolFlexible(rr.Get([]string{"is_asset_managed", "個体管理対象"}, 11))
 
-		// ItemID自動採番判定
 		if itemID == "" {
 			var existingItem *model.Item
-			if itemNumberTrimmed != "" {
-				existingItem, _ = h.itemService.GetItemByItemNumber(itemNumberTrimmed)
+			if normNumber != "" {
+				existingItem, _ = h.itemService.GetItemByItemNumber(normNumber)
 			}
 			if existingItem != nil {
 				itemID = existingItem.ItemID
@@ -647,14 +850,13 @@ func (h *CsvHandler) importItems(rows [][]string) error {
 			}
 		}
 
-		// A. items テーブルへ登録
 		item := model.Item{
 			ItemID:                itemID,
 			SmallCategoryID:       smallCategoryID,
 			ItemType:              itemType,
 			Maker:                 verifiedMakerName,
-			ItemName:              itemNameTrimmed,
-			ItemNumber:            itemNumberTrimmed,
+			ItemName:              normName,
+			ItemNumber:            normNumber,
 			Notes:                 notes,
 			Unit:                  unit,
 			SellingPrice:          sellingPrice,
@@ -662,17 +864,40 @@ func (h *CsvHandler) importItems(rows [][]string) error {
 			ReorderPoint:          reorderPoint,
 			IsAssetManaged:        isAssetManaged,
 		}
+		if createdAt, err := parseNullableTime(rr.Get([]string{"created_at"}, -1)); err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		} else if createdAt != nil {
+			item.CreatedAt = *createdAt
+		}
+		if updatedAt, err := parseNullableTime(rr.Get([]string{"updated_at"}, -1)); err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		} else if updatedAt != nil {
+			item.UpdatedAt = *updatedAt
+		}
 
 		if err := h.itemService.UpsertItem(&item); err != nil {
+			if isDuplicateItemError(err) {
+				skippedMessages = append(skippedMessages, fmt.Sprintf(
+					"%d行目: 品名[%s] / 型式[%s] (%v)",
+					i+2,
+					item.ItemName,
+					item.ItemNumber,
+					err,
+				))
+				continue
+			}
 			return fmt.Errorf("%d行目 [%s] 品目登録エラー: %w", i+2, item.ItemID, err)
 		}
 
-		// B. supplier_items および item_prices テーブルへ同時登録
+		// 同一CSV内での後続行との重複も検知できるようメモリ上の既存リストへ追加
+		existingItems = append(existingItems, item)
+		importedCount++
+
 		if purchasePrice > 0 {
 			supplierItem := model.SupplierItem{
-				SupplierID:         supplierID, // 13列目から判定された仕入先ID
+				SupplierID:         supplierID,
 				ItemID:             itemID,
-				SupplierItemNumber: itemNumberTrimmed, // 型式を仕入先品番に代入 (NULL化防止)
+				SupplierItemNumber: normNumber,
 				IsPrimary:          true,
 				MinOrderQty:        1,
 				PackingUnitQty:     1,
@@ -682,7 +907,7 @@ func (h *CsvHandler) importItems(rows [][]string) error {
 			}
 
 			itemPrice := model.ItemPrice{
-				SupplierID:     supplierID, // 13列目から判定された仕入先ID
+				SupplierID:     supplierID,
 				ItemID:         itemID,
 				PurchasePrice:  purchasePrice,
 				StartDate:      sellingPriceUpdatedAt,
@@ -693,21 +918,28 @@ func (h *CsvHandler) importItems(rows [][]string) error {
 			}
 		}
 	}
+
+	if len(skippedMessages) > 0 {
+		return fmt.Errorf(
+			"重複品目のため %d 件を無視しました（登録完了: %d 件）:\n%s",
+			len(skippedMessages),
+			importedCount,
+			strings.Join(skippedMessages, "\n"),
+		)
+	}
+
 	return nil
 }
 
-func (h *CsvHandler) importSupplierItems(rows [][]string) error {
+func (h *CsvHandler) importSupplierItems(header []string, rows [][]string) error {
 	for i, row := range rows {
-		getCol := func(idx int) string {
-			if idx < len(row) {
-				return strings.TrimSpace(row[idx])
-			}
-			return ""
+		if isAllEmptyRow(row) {
+			continue
 		}
+		rr := newCSVRowReader(header, row)
 
-		supplierID := getCol(0)
-		itemID := getCol(1)
-
+		supplierID := rr.Get([]string{"supplier_id", "仕入先ID"}, 0)
+		itemID := rr.Get([]string{"item_id", "品目コード"}, 1)
 		if supplierID == "" && itemID == "" {
 			continue
 		}
@@ -715,60 +947,31 @@ func (h *CsvHandler) importSupplierItems(rows [][]string) error {
 			return fmt.Errorf("%d行目: 仕入先IDと品目コードは共に必須です", i+2)
 		}
 
-		supplierItemNumber := getCol(2)
-
-		// 数値項目のパースヘルパー (カンマ除去対応)
-		parseInt := func(colIdx int, colName string) (int, error) {
-			raw := strings.ReplaceAll(getCol(colIdx), ",", "")
-			if raw == "" {
-				return 0, nil
-			}
-			v, err := strconv.Atoi(raw)
-			if err != nil {
-				return 0, fmt.Errorf("%d行目: %sの数値変換エラー (%s)", i+2, colName, raw)
-			}
-			return v, nil
-		}
-
-		leadTimeDays, err := parseInt(3, "標準納入日数")
+		leadTimeDays, err := parseIntWithDefault(rr.Get([]string{"lead_time_days", "標準納入日数"}, 3), 0)
 		if err != nil {
-			return err
+			return fmt.Errorf("%d行目: %w", i+2, err)
 		}
-
-		minOrderQty, err := parseInt(4, "最小発注数量")
+		minOrderQty, err := parseIntWithDefault(rr.Get([]string{"min_order_qty", "最小発注数量"}, 4), 0)
 		if err != nil {
-			return err
+			return fmt.Errorf("%d行目: %w", i+2, err)
 		}
-
-		packingUnitQty, err := parseInt(5, "梱包単位数量")
+		packingUnitQty, err := parseIntWithDefault(rr.Get([]string{"packing_unit_qty", "梱包単位数量"}, 5), 0)
 		if err != nil {
-			return err
+			return fmt.Errorf("%d行目: %w", i+2, err)
 		}
-
-		// ブール値の柔軟なパース
-		isPrimary := false
-		if raw := strings.ToLower(getCol(6)); raw != "" {
-			isPrimary = raw == "1" || raw == "true" || raw == "t" || raw == "yes" || raw == "真"
-		}
-
-		// 初期仕入単価のパース
-		latestPrice := 0.0
-		if rawPrice := getCol(7); rawPrice != "" {
-			parsed, err := utils.ParseCurrencyString(rawPrice)
-			if err != nil {
-				return fmt.Errorf("%d行目: 初期仕入単価のパースエラー: %w", i+2, err)
-			}
-			latestPrice = parsed
+		latestPrice, err := parseFloatWithDefault(rr.Get([]string{"latest_purchase_price", "初期仕入単価", "最終取扱単価"}, 7), 0.0)
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
 		}
 
 		supplierItem := model.SupplierItem{
 			SupplierID:          supplierID,
 			ItemID:              itemID,
-			SupplierItemNumber:  supplierItemNumber,
+			SupplierItemNumber:  rr.Get([]string{"supplier_item_number", "仕入先品番"}, 2),
 			LeadTimeDays:        leadTimeDays,
 			MinOrderQty:         minOrderQty,
 			PackingUnitQty:      packingUnitQty,
-			IsPrimary:           isPrimary,
+			IsPrimary:           parseBoolFlexible(rr.Get([]string{"is_primary", "メイン仕入先フラグ"}, 6)),
 			LatestPurchasePrice: latestPrice,
 		}
 
@@ -779,19 +982,15 @@ func (h *CsvHandler) importSupplierItems(rows [][]string) error {
 	return nil
 }
 
-func (h *CsvHandler) importItemPrices(rows [][]string) error {
+func (h *CsvHandler) importItemPrices(header []string, rows [][]string) error {
 	for i, row := range rows {
-		getCol := func(idx int) string {
-			if idx < len(row) {
-				return strings.TrimSpace(row[idx])
-			}
-			return ""
+		if isAllEmptyRow(row) {
+			continue
 		}
+		rr := newCSVRowReader(header, row)
 
-		priceIDRaw := getCol(0)
-		supplierID := getCol(1)
-		itemID := getCol(2)
-
+		supplierID := rr.Get([]string{"supplier_id", "仕入先ID"}, 1)
+		itemID := rr.Get([]string{"item_id", "品目コード"}, 2)
 		if supplierID == "" && itemID == "" {
 			continue
 		}
@@ -799,37 +998,236 @@ func (h *CsvHandler) importItemPrices(rows [][]string) error {
 			return fmt.Errorf("%d行目: 仕入先IDと品目コードは共に必須です", i+2)
 		}
 
-		priceID := 0
-		if priceIDRaw != "" {
-			if v, err := strconv.Atoi(priceIDRaw); err == nil {
-				priceID = v
-			}
+		priceID, err := parseIntWithDefault(rr.Get([]string{"price_id", "単価履歴ID"}, 0), 0)
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
 		}
-
-		purchasePrice := 0.0
-		if rawPrice := getCol(3); rawPrice != "" {
-			parsedPrice, err := utils.ParseCurrencyString(rawPrice)
-			if err != nil {
-				return fmt.Errorf("%d行目: 仕入単価パースエラー: %w", i+2, err)
-			}
-			purchasePrice = parsedPrice
+		purchasePrice, err := parseFloatWithDefault(rr.Get([]string{"purchase_price", "仕入単価"}, 3), 0.0)
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
 		}
-
-		startDate := utils.ParseToDate(getCol(4))
-
-		revisionReason := getCol(5)
 
 		itemPrice := model.ItemPrice{
 			PriceID:        priceID,
 			SupplierID:     supplierID,
 			ItemID:         itemID,
 			PurchasePrice:  purchasePrice,
-			StartDate:      startDate,
-			RevisionReason: revisionReason,
+			StartDate:      utils.ParseToDate(rr.Get([]string{"start_date", "適用開始日"}, 4)),
+			RevisionReason: rr.Get([]string{"revision_reason", "改定理由"}, 5),
+		}
+		if createdAt, err := parseNullableTime(rr.Get([]string{"created_at"}, -1)); err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		} else if createdAt != nil {
+			itemPrice.CreatedAt = *createdAt
+		}
+		if updatedAt, err := parseNullableTime(rr.Get([]string{"updated_at"}, -1)); err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		} else if updatedAt != nil {
+			itemPrice.UpdatedAt = *updatedAt
 		}
 
 		if err := h.supplierService.AddItemPrice(&itemPrice); err != nil {
 			return fmt.Errorf("%d行目 単価履歴登録エラー: %w", i+2, err)
+		}
+	}
+	return nil
+}
+
+func (h *CsvHandler) importPurchaseOrders(header []string, rows [][]string) error {
+	for i, row := range rows {
+		if isAllEmptyRow(row) {
+			continue
+		}
+		rr := newCSVRowReader(header, row)
+
+		orderID, err := parseIntWithDefault(rr.Get([]string{"order_id", "発注ID"}, 0), 0)
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		}
+		shippingFee, err := parseFloatWithDefault(rr.Get([]string{"shipping_fee", "送料"}, 4), 0.0)
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		}
+
+		po := model.PurchaseOrder{
+			OrderID:     orderID,
+			OrderDate:   rr.Get([]string{"order_date", "発注日時"}, 1),
+			SupplierID:  rr.Get([]string{"supplier_id", "仕入先ID"}, 2),
+			EmployeeID:  rr.Get([]string{"employee_id", "担当者ID"}, 3),
+			ShippingFee: shippingFee,
+			Status:      utils.DefaultIfEmpty(rr.Get([]string{"status", "発注状態"}, 5), "ORDERED"),
+			Notes:       rr.Get([]string{"notes", "発注備考", "備考"}, 6),
+		}
+		if createdAt, err := parseNullableTime(rr.Get([]string{"created_at"}, 7)); err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		} else if createdAt != nil {
+			po.CreatedAt = *createdAt
+		}
+		if updatedAt, err := parseNullableTime(rr.Get([]string{"updated_at"}, 8)); err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		} else if updatedAt != nil {
+			po.UpdatedAt = *updatedAt
+		}
+
+		if err := h.purchaseOrderService.UpsertOrderFromCSV(&po); err != nil {
+			return fmt.Errorf("%d行目 発注ヘッダー登録エラー: %w", i+2, err)
+		}
+	}
+	return nil
+}
+
+func (h *CsvHandler) importPurchaseOrderSites(header []string, rows [][]string) error {
+	for i, row := range rows {
+		if isAllEmptyRow(row) {
+			continue
+		}
+		rr := newCSVRowReader(header, row)
+
+		orderSiteID, err := parseIntWithDefault(rr.Get([]string{"order_site_id", "現場グループID"}, 0), 0)
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		}
+		orderID, err := parseIntWithDefault(rr.Get([]string{"order_id", "発注ID"}, 1), 0)
+		if err != nil || orderID <= 0 {
+			return fmt.Errorf("%d行目: 有効な発注ID(order_id)を指定してください", i+2)
+		}
+
+		site := model.PurchaseOrderSite{
+			OrderSiteID:        orderSiteID,
+			OrderID:            orderID,
+			SiteName:           rr.Get([]string{"site_name", "現場名"}, 2),
+			AssignedEmployeeID: rr.Get([]string{"assigned_employee_id", "現場担当者ID"}, 3),
+		}
+		if createdAt, err := parseNullableTime(rr.Get([]string{"created_at"}, 4)); err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		} else if createdAt != nil {
+			site.CreatedAt = *createdAt
+		}
+		if updatedAt, err := parseNullableTime(rr.Get([]string{"updated_at"}, 5)); err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		} else if updatedAt != nil {
+			site.UpdatedAt = *updatedAt
+		}
+
+		if err := h.purchaseOrderService.UpsertOrderSiteFromCSV(&site); err != nil {
+			return fmt.Errorf("%d行目 発注現場登録エラー: %w", i+2, err)
+		}
+	}
+	return nil
+}
+
+func (h *CsvHandler) importPurchaseOrderItems(header []string, rows [][]string) error {
+	for i, row := range rows {
+		if isAllEmptyRow(row) {
+			continue
+		}
+		rr := newCSVRowReader(header, row)
+
+		orderItemID, err := parseIntWithDefault(rr.Get([]string{"order_item_id", "明細ID"}, 0), 0)
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		}
+		orderID, err := parseIntWithDefault(rr.Get([]string{"order_id", "発注ID"}, 1), 0)
+		if err != nil || orderID <= 0 {
+			return fmt.Errorf("%d行目: 有効な発注ID(order_id)を指定してください", i+2)
+		}
+
+		var orderSiteIDPtr *int
+		if siteRaw := rr.Get([]string{"order_site_id", "現場グループID"}, 2); siteRaw != "" {
+			sid, err := parseIntWithDefault(siteRaw, 0)
+			if err != nil {
+				return fmt.Errorf("%d行目: %w", i+2, err)
+			}
+			if sid > 0 {
+				orderSiteIDPtr = &sid
+			}
+		}
+
+		qty, err := parseIntWithDefault(rr.Get([]string{"quantity", "数量"}, 4), 0)
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		}
+		unitPrice, err := parseFloatWithDefault(rr.Get([]string{"unit_price", "単価"}, 5), 0.0)
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		}
+		shippingFee, err := parseFloatWithDefault(rr.Get([]string{"shipping_fee", "送料"}, 6), 0.0)
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		}
+		receivedAt, err := parseNullableTime(rr.Get([]string{"received_at", "入荷日時"}, 7))
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		}
+		shippedAt, err := parseNullableTime(rr.Get([]string{"shipped_at", "発送日時"}, 8))
+		if err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		}
+
+		poi := model.PurchaseOrderItem{
+			OrderItemID: orderItemID,
+			OrderID:     orderID,
+			OrderSiteID: orderSiteIDPtr,
+			ItemID:      rr.Get([]string{"item_id", "品目ID"}, 3),
+			Quantity:    qty,
+			UnitPrice:   unitPrice,
+			ShippingFee: shippingFee,
+			ReceivedAt:  receivedAt,
+			ShippedAt:   shippedAt,
+			ItemNotes:   rr.Get([]string{"item_notes", "備考"}, 9),
+		}
+		if createdAt, err := parseNullableTime(rr.Get([]string{"created_at"}, 10)); err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		} else if createdAt != nil {
+			poi.CreatedAt = *createdAt
+		}
+		if updatedAt, err := parseNullableTime(rr.Get([]string{"updated_at"}, 11)); err != nil {
+			return fmt.Errorf("%d行目: %w", i+2, err)
+		} else if updatedAt != nil {
+			poi.UpdatedAt = *updatedAt
+		}
+
+		if err := h.purchaseOrderService.UpsertOrderItemFromCSV(&poi); err != nil {
+			return fmt.Errorf("%d行目 発注明細登録エラー: %w", i+2, err)
+		}
+	}
+	return nil
+}
+
+// isDuplicateItemError は UpsertItem が返す品名・型式重複エラーかどうかを判定します
+func isDuplicateItemError(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(err.Error(), "が同一の品目がすでに存在します")
+}
+
+// findDuplicateItem は品名・型式の両方が既存品目と一致するレコードを返します
+func findDuplicateItem(existingList []model.Item, targetItemID, rawOrNormName, normNumber string) *model.Item {
+	candidatesName := map[string]struct{}{
+		utils.NormalizeItemName(rawOrNormName): {},
+		utils.NormalizeText(rawOrNormName):     {},
+	}
+	normNum := utils.NormalizeText(normNumber)
+
+	for i := range existingList {
+		existing := &existingList[i]
+		if targetItemID != "" && existing.ItemID == targetItemID {
+			continue
+		}
+		existingNumber := utils.NormalizeText(existing.ItemNumber)
+		if existingNumber != normNum {
+			continue
+		}
+
+		existingNames := []string{
+			utils.NormalizeItemName(existing.ItemName),
+			utils.NormalizeText(existing.ItemName),
+		}
+		for _, en := range existingNames {
+			if _, ok := candidatesName[en]; ok {
+				return existing
+			}
 		}
 	}
 	return nil

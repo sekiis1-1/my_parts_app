@@ -92,6 +92,7 @@ func main() {
 		// stockService,
 		// assetService,
 		makerService,
+		poService,
 	)
 
 	// 5. ルーター構築

@@ -14,6 +14,9 @@ type PurchaseOrderService interface {
 	GetOrderByID(orderID int) (*model.PurchaseOrder, error)
 	GetAllOrders() ([]model.PurchaseOrder, error)
 	ReceiveOrderItem(orderID, orderItemID int, warehouseID, employeeID string) error
+	UpsertOrderFromCSV(order *model.PurchaseOrder) error
+	UpsertOrderSiteFromCSV(site *model.PurchaseOrderSite) error
+	UpsertOrderItemFromCSV(item *model.PurchaseOrderItem) error
 }
 
 type purchaseOrderService struct {
@@ -189,6 +192,38 @@ func (s *purchaseOrderService) GetAllOrders() ([]model.PurchaseOrder, error) {
 	return s.poRepo.GetAllOrders()
 }
 
+// UpsertOrderFromCSV はCSVインポート用に発注ヘッダーを登録・更新します
+func (s *purchaseOrderService) UpsertOrderFromCSV(order *model.PurchaseOrder) error {
+	utils.TrimStrings(&order.SupplierID, &order.EmployeeID, &order.Notes, &order.OrderDate)
+	order.Status = utils.DefaultIfEmpty(order.Status, "ORDERED")
+	order.OrderDate = utils.ParseToDate(order.OrderDate).Format("2006-01-02")
+	if order.SupplierID == "" || order.EmployeeID == "" {
+		return fmt.Errorf("仕入先および担当従業員は必須です")
+	}
+	return s.poRepo.UpsertOrder(nil, order)
+}
+
+// UpsertOrderSiteFromCSV はCSVインポート用に発注現場グループを登録・更新します
+func (s *purchaseOrderService) UpsertOrderSiteFromCSV(site *model.PurchaseOrderSite) error {
+	utils.TrimStrings(&site.SiteName, &site.AssignedEmployeeID)
+	if site.OrderID <= 0 {
+		return fmt.Errorf("有効な発注IDが必要です")
+	}
+	if site.SiteName != "" {
+		site.SiteName = utils.NormalizeSymbols(site.SiteName)
+	}
+	return s.poRepo.UpsertOrderSite(nil, site)
+}
+
+// UpsertOrderItemFromCSV はCSVインポート用に発注明細を登録・更新します
+func (s *purchaseOrderService) UpsertOrderItemFromCSV(item *model.PurchaseOrderItem) error {
+	utils.TrimStrings(&item.ItemID, &item.ItemNotes)
+	if item.OrderID <= 0 || item.ItemID == "" {
+		return fmt.Errorf("発注IDおよび品目IDは必須です")
+	}
+	return s.poRepo.UpsertOrderItem(nil, item)
+}
+
 // ReceiveOrderItem 入荷登録処理（明細入荷処理 ＋ 発注ステータス更新）
 func (s *purchaseOrderService) ReceiveOrderItem(orderID, orderItemID int, warehouseID, employeeID string) error {
 	order, err := s.poRepo.GetOrderByID(orderID)
@@ -277,7 +312,7 @@ func (s *purchaseOrderService) validateDuplicateItem(itemName, itemNumber string
 		return nil
 	}
 
-	normName := utils.NormalizeText(itemName)
+	normName := utils.NormalizeItemName(itemName)
 	normNumber := utils.NormalizeText(itemNumber)
 
 	// 品名が空の場合は品目重複チェックの対象外（必須チェックは別箇所で実施）

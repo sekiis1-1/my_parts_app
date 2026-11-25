@@ -25,6 +25,9 @@
         <button @click="downloadCsv('items')" class="btn-primary">品目マスタ CSV出力</button>
         <button @click="downloadCsv('supplier_items')" class="btn-primary">仕入先取扱設定 CSV出力</button>
         <button @click="downloadCsv('item_prices')" class="btn-primary">仕入単価履歴 CSV出力</button>
+        <button @click="downloadCsv('purchase_orders')" class="btn-primary">発注ヘッダー CSV出力</button>
+        <button @click="downloadCsv('purchase_order_sites')" class="btn-primary">発注現場 CSV出力</button>
+        <button @click="downloadCsv('purchase_order_items')" class="btn-primary">発注明細 CSV出力</button>
         <!-- <button @click="downloadCsv('stocks')" class="btn-primary">在庫一覧 CSV出力</button> -->
         <!-- <button @click="downloadCsv('assets')" class="btn-primary">社内資産 CSV出力</button> -->
       </div>
@@ -51,10 +54,7 @@
               <optgroup label="2. 独立基本マスタ">
                 <option value="suppliers">仕入先マスタ</option>
                 <!-- <option value="warehouses">倉庫マスタ</option> -->
-
-                <!-- ★追加: メーカーマスタ取込 -->
                 <option value="makers">メーカーマスタ</option>
-
                 <option value="employees">従業員マスタ</option>
               </optgroup>
               <optgroup label="3. 中核マスタ・価格">
@@ -62,7 +62,12 @@
                 <option value="supplier_items">仕入先取扱設定マスタ</option>
                 <option value="item_prices">仕入単価改定履歴マスタ</option>
               </optgroup>
-              <!-- <optgroup label="4. 業務データ">
+              <optgroup label="4. 発注データ">
+                <option value="purchase_orders">発注ヘッダー</option>
+                <option value="purchase_order_sites">発注現場グループ</option>
+                <option value="purchase_order_items">発注明細</option>
+              </optgroup>
+              <!-- <optgroup label="5. 業務データ">
                 <option value="stocks" disabled>在庫データ (次フェーズ実装予定)</option>
                 <option value="assets" disabled>社内資産データ (次フェーズ実装予定)</option>
               </optgroup> -->
@@ -77,6 +82,14 @@
           インポート実行
         </button>
       </form>
+      <div
+        v-if="importResultMessage"
+        class="result-box"
+        :class="importResultType"
+        role="status"
+      >
+        <pre class="result-text">{{ importResultMessage }}</pre>
+      </div>
     </div>
   </div>
 </template>
@@ -87,6 +100,8 @@ import { ref } from 'vue';
 const targetType = ref('');
 const selectedFile = ref(null);
 const fileInput = ref(null);
+const importResultMessage = ref('');
+const importResultType = ref('success'); // 'success' | 'warning' | 'error'
 
 const handleFileChange = (event) => {
   const files = event.target.files;
@@ -101,8 +116,16 @@ const downloadCsv = (type) => {
   window.location.href = `/api/csv/export?type=${type}`;
 };
 
+const resetForm = () => {
+  selectedFile.value = null;
+  targetType.value = '';
+  if (fileInput.value) fileInput.value.value = '';
+};
+
 const uploadCsv = async () => {
   if (!selectedFile.value || !targetType.value) return;
+
+  importResultMessage.value = '';
 
   const formData = new FormData();
   formData.append('file', selectedFile.value);
@@ -114,17 +137,26 @@ const uploadCsv = async () => {
       body: formData
     });
 
+    const resText = await res.text();
+    const message = resText.trim() || (res.ok ? 'CSVのインポートが完了しました' : 'インポートに失敗しました');
+
     if (res.ok) {
-      alert('CSVのインポートが完了しました');
-      selectedFile.value = null;
-      targetType.value = '';
-      if (fileInput.value) fileInput.value.value = '';
+      importResultType.value = 'success';
+      importResultMessage.value = message;
+      resetForm();
     } else {
-      const errText = await res.text();
-      alert('インポートエラー: ' + errText);
+      // 重複品目を無視して一部登録された場合と、エラー終了した場合を見分けやすくする
+      const hasPartialSuccess = message.includes('登録完了:') && !message.includes('登録完了: 0 件');
+      importResultType.value = hasPartialSuccess ? 'warning' : 'error';
+      importResultMessage.value = message;
+      if (hasPartialSuccess) {
+        resetForm();
+      }
     }
   } catch (err) {
-    alert('通信エラーが発生しました: ' + err.message);
+    const errMsg = '通信エラーが発生しました: ' + err.message;
+    importResultType.value = 'error';
+    importResultMessage.value = errMsg;
   }
 };
 </script>
@@ -140,4 +172,37 @@ const uploadCsv = async () => {
 .form-row label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; flex: 1; min-width: 200px; }
 .form-row input, .form-row select { padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; }
 h4 { font-size: 0.95rem; color: #374151; margin-bottom: 8px; }
+
+.result-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font-size: 0.875rem;
+}
+
+.result-box.success {
+  background-color: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}
+
+.result-box.warning {
+  background-color: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.result-box.error {
+  background-color: #fef2f2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.result-text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+}
 </style>

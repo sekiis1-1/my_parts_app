@@ -54,7 +54,7 @@ import ItemManager from './components/item_manager/ItemManager.vue';
 import PurchaseManager from './components/purchase_manager/PurchaseManager.vue';
 import StockManager from './components/StockManager.vue';
 import AssetManager from './components/AssetManager.vue';
-import CsvManager from './components/CsvManager.vue';
+import CsvManager from './components/csv_manager/CsvManager.vue';
 
 const currentTab = ref('item');
 </script>

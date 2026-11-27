@@ -2,9 +2,13 @@ package database
 
 import (
 	"fmt"
+	"log"
+	"my_parts_app/internal/logger"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 // DB はアプリケーション全体で共有するデータベース接続保持用の変数
@@ -14,8 +18,21 @@ var DB *gorm.DB
 func InitDB(dbPath string) error {
 	var err error
 
+	// コンソールと database.log の両方へ Warn/Error を出力し、record not found は抑制
+	gormLogger := gormlogger.New(
+		log.New(logger.Writer(), "", log.LstdFlags),
+		gormlogger.Config{
+			SlowThreshold:             time.Second,
+			LogLevel:                  gormlogger.Warn,
+			IgnoreRecordNotFoundError: true,
+			Colorful:                  false,
+		},
+	)
+
 	// GORM v2 によるSQLite接続
-	DB, err = gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	DB, err = gorm.Open(sqlite.Open(dbPath), &gorm.Config{
+		Logger: gormLogger,
+	})
 	if err != nil {
 		return fmt.Errorf("DBオープンエラー: %w", err)
 	}

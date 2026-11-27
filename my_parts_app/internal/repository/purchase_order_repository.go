@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type PurchaseOrderRepository interface {
@@ -18,6 +19,9 @@ type PurchaseOrderRepository interface {
 	GetAllOrders() ([]model.PurchaseOrder, error)
 	UpdateOrderItemReceived(tx *gorm.DB, orderItemID int, receivedAt time.Time) error
 	UpdateOrderStatus(tx *gorm.DB, orderID int, status string) error
+	UpsertOrder(tx *gorm.DB, order *model.PurchaseOrder) error
+	UpsertOrderSite(tx *gorm.DB, site *model.PurchaseOrderSite) error
+	UpsertOrderItem(tx *gorm.DB, item *model.PurchaseOrderItem) error
 }
 
 type purchaseOrderRepository struct {
@@ -245,4 +249,53 @@ func (r *purchaseOrderRepository) updateItemPrice(tx *gorm.DB, supplierID, itemI
 
 	// 共通化した AddItemPrice に処理を委譲
 	return r.supplierRepo.AddItemPrice(tx, itemPrice)
+}
+
+func (r *purchaseOrderRepository) UpsertOrder(tx *gorm.DB, order *model.PurchaseOrder) error {
+	dbTx := tx
+	if dbTx == nil {
+		dbTx = r.db
+	}
+	if order.OrderID > 0 {
+		return dbTx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "order_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"order_date", "supplier_id", "employee_id", "shipping_fee", "status", "notes", "updated_at",
+			}),
+		}).Create(order).Error
+	}
+	return dbTx.Create(order).Error
+}
+
+func (r *purchaseOrderRepository) UpsertOrderSite(tx *gorm.DB, site *model.PurchaseOrderSite) error {
+	dbTx := tx
+	if dbTx == nil {
+		dbTx = r.db
+	}
+	if site.OrderSiteID > 0 {
+		return dbTx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "order_site_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"order_id", "site_name", "assigned_employee_id", "updated_at",
+			}),
+		}).Create(site).Error
+	}
+	return dbTx.Create(site).Error
+}
+
+func (r *purchaseOrderRepository) UpsertOrderItem(tx *gorm.DB, item *model.PurchaseOrderItem) error {
+	dbTx := tx
+	if dbTx == nil {
+		dbTx = r.db
+	}
+	if item.OrderItemID > 0 {
+		return dbTx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "order_item_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"order_id", "order_site_id", "item_id", "quantity", "unit_price",
+				"shipping_fee", "received_at", "shipped_at", "item_notes", "updated_at",
+			}),
+		}).Create(item).Error
+	}
+	return dbTx.Create(item).Error
 }

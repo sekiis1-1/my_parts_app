@@ -2,7 +2,7 @@
   <div id="app" class="app-container">
     <header class="app-header">
       <div class="header-inner">
-        <h1>社内パーツ・在庫管理</h1>
+        <h1>社内業務管理</h1>
         <nav class="nav-tabs">
           <button
             :class="{ active: currentTab === 'purchase' }"
@@ -54,7 +54,7 @@ import ItemManager from './components/item_manager/ItemManager.vue';
 import PurchaseManager from './components/purchase_manager/PurchaseManager.vue';
 import StockManager from './components/StockManager.vue';
 import AssetManager from './components/AssetManager.vue';
-import CsvManager from './components/CsvManager.vue';
+import CsvManager from './components/csv_manager/CsvManager.vue';
 
 const currentTab = ref('item');
 </script>

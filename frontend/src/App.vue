@@ -2,7 +2,7 @@
   <div id="app" class="app-container">
     <header class="app-header">
       <div class="header-inner">
-        <h1>社内パーツ・在庫管理</h1>
+        <h1>社内業務管理</h1>
         <nav class="nav-tabs">
           <button
             :class="{ active: currentTab === 'purchase' }"

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/csv"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"my_parts_app/internal/service"
 	"my_parts_app/internal/utils"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -55,6 +57,62 @@ func NewCsvHandler(
 type csvRowReader struct {
 	row      []string
 	colIndex map[string]int
+}
+
+// ImportFromFile は指定されたCSVファイルを読み込み、targetType に応じてインポートを実行します
+func (h *CsvHandler) ImportFromFile(targetType string, filePath string) error {
+	rawBytes, err := os.ReadFile(filePath)
+	if err != nil {
+		return fmt.Errorf("CSVファイル読み込み失敗 (%s): %w", filePath, err)
+	}
+
+	// UTF-8 BOM除去処理
+	content := bytes.TrimPrefix(rawBytes, []byte{0xEF, 0xBB, 0xBF})
+
+	reader := csv.NewReader(bytes.NewReader(content))
+	reader.LazyQuotes = true
+	reader.FieldsPerRecord = -1
+
+	records, err := reader.ReadAll()
+	if err != nil {
+		return fmt.Errorf("CSV解析エラー (%s): %w", filePath, err)
+	}
+	if len(records) <= 1 {
+		// ヘッダーのみ・空ファイルの場合はスキップ
+		return nil
+	}
+
+	header := records[0]
+	dataRows := records[1:]
+
+	switch targetType {
+	case "categories":
+		return h.importCategories(header, dataRows)
+	case "sub_categories":
+		return h.importSubCategories(header, dataRows)
+	case "small_categories":
+		return h.importSmallCategories(header, dataRows)
+	case "makers":
+		return h.importMakers(header, dataRows)
+	case "employees":
+		return h.importEmployees(header, dataRows)
+	case "suppliers":
+		return h.importSuppliers(header, dataRows)
+	case "items":
+		return h.importItems(header, dataRows)
+	case "supplier_items":
+		return h.importSupplierItems(header, dataRows)
+	case "item_prices":
+		return h.importItemPrices(header, dataRows)
+	case "purchase_orders":
+		return h.importPurchaseOrders(header, dataRows)
+	case "purchase_order_sites":
+		return h.importPurchaseOrderSites(header, dataRows)
+	case "purchase_order_items":
+		return h.importPurchaseOrderItems(header, dataRows)
+	default:
+		return fmt.Errorf("未対応のデータ種別です: %s", targetType)
+	}
 }
 
 func newCSVRowReader(header []string, row []string) *csvRowReader {
@@ -155,14 +213,224 @@ func formatTimeVal(t time.Time, layout string) string {
 	return t.Format(layout)
 }
 
+// writeTableCSV は指定されたデータ種別のCSV（UTF-8 BOM付き）を w に書き込みます
+func (h *CsvHandler) writeTableCSV(w io.Writer, targetType string) error {
+	// UTF-8 BOM の書き込み (Excelの文字化け対策)
+	if _, err := w.Write([]byte{0xEF, 0xBB, 0xBF}); err != nil {
+		return err
+	}
+
+	writer := csv.NewWriter(w)
+	var err error
+
+	switch targetType {
+	case "categories":
+		var categories []model.Category
+		categories, err = h.categoryService.GetAllCategories()
+		if err == nil {
+			_ = writer.Write([]string{"category_id", "category_name"})
+			for _, c := range categories {
+				_ = writer.Write([]string{c.CategoryID, c.CategoryName})
+			}
+		}
+
+	case "sub_categories":
+		var subCategories []model.SubCategory
+		subCategories, err = h.categoryService.GetAllSubCategories()
+		if err == nil {
+			_ = writer.Write([]string{"sub_category_id", "category_id", "sub_category_name"})
+			for _, sub := range subCategories {
+				_ = writer.Write([]string{sub.SubCategoryID, sub.CategoryID, sub.SubCategoryName})
+			}
+		}
+
+	case "small_categories":
+		var smallCategories []model.SmallCategory
+		smallCategories, err = h.categoryService.GetAllSmallCategories()
+		if err == nil {
+			_ = writer.Write([]string{"small_category_id", "sub_category_id", "small_category_name", "sort_num", "notes"})
+			for _, sm := range smallCategories {
+				_ = writer.Write([]string{
+					sm.SmallCategoryID,
+					sm.SubCategoryID,
+					sm.SmallCategoryName,
+					strconv.Itoa(sm.SortNum),
+					sm.Notes,
+				})
+			}
+		}
+
+	case "suppliers":
+		var suppliers []model.Supplier
+		suppliers, err = h.supplierService.GetAllSuppliers()
+		if err == nil {
+			_ = writer.Write([]string{"supplier_id", "supplier_name", "contact_person", "phone", "email", "notes"})
+			for _, s := range suppliers {
+				_ = writer.Write([]string{
+					s.SupplierID,
+					s.SupplierName,
+					s.ContactPerson,
+					s.Phone,
+					s.Email,
+					s.Notes,
+				})
+			}
+		}
+
+	case "employees":
+		var employees []model.Employee
+		employees, err = h.employeeService.GetAllEmployees()
+		if err == nil {
+			_ = writer.Write([]string{"employee_id", "employee_name"})
+			for _, e := range employees {
+				_ = writer.Write([]string{e.EmployeeID, e.EmployeeName})
+			}
+		}
+
+	case "makers":
+		var makers []model.Maker
+		makers, err = h.makerService.GetAllMakers()
+		if err == nil {
+			_ = writer.Write([]string{"maker_id", "maker_name"})
+			for _, m := range makers {
+				_ = writer.Write([]string{m.MakerID, m.MakerName})
+			}
+		}
+
+	case "items":
+		var items []model.Item
+		items, err = h.itemService.GetAllItems()
+		if err == nil {
+			_ = writer.Write([]string{
+				"item_id",
+				"small_category_id",
+				"item_type",
+				"maker",
+				"item_name",
+				"item_number",
+				"notes",
+				"unit",
+				"selling_price",
+				"selling_price_updated_at",
+				"reorder_point",
+				"is_asset_managed",
+				"created_at",
+				"updated_at",
+				"small_category_name",
+			})
+			for _, item := range items {
+				_ = writer.Write([]string{
+					item.ItemID,
+					item.SmallCategoryID,
+					item.ItemType,
+					item.Maker,
+					item.ItemName,
+					item.ItemNumber,
+					item.Notes,
+					item.Unit,
+					fmt.Sprintf("%.2f", item.SellingPrice),
+					formatTimePtr(item.SellingPriceUpdatedAt, "2006-01-02 15:04:05"),
+					strconv.Itoa(item.ReorderPoint),
+					strconv.FormatBool(item.IsAssetManaged),
+					formatTimeVal(item.CreatedAt, "2006-01-02 15:04:05"),
+					formatTimeVal(item.UpdatedAt, "2006-01-02 15:04:05"),
+					item.SmallCategoryName,
+				})
+			}
+		}
+
+	case "supplier_items":
+		err = h.exportSupplierItems(writer)
+
+	case "item_prices":
+		err = h.exportItemPrices(writer)
+
+	case "purchase_orders":
+		err = h.exportPurchaseOrders(writer)
+
+	case "purchase_order_sites":
+		err = h.exportPurchaseOrderSites(writer)
+
+	case "purchase_order_items":
+		err = h.exportPurchaseOrderItems(writer)
+
+	default:
+		return fmt.Errorf("無効なデータ種別です: %s", targetType)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	writer.Flush()
+	return writer.Error()
+}
+
+// handleExportAllZip は全テーブルごとのCSVを1つのZIPアーカイブにまとめて返却します
+func (h *CsvHandler) handleExportAllZip(w http.ResponseWriter) {
+	allTypes := []string{
+		"categories",
+		"sub_categories",
+		"small_categories",
+		"suppliers",
+		"employees",
+		"makers",
+		"items",
+		"supplier_items",
+		"item_prices",
+		"purchase_orders",
+		"purchase_order_sites",
+		"purchase_order_items",
+	}
+
+	var zipBuf bytes.Buffer
+	zw := zip.NewWriter(&zipBuf)
+
+	for _, t := range allTypes {
+		var csvBuf bytes.Buffer
+		if err := h.writeTableCSV(&csvBuf, t); err != nil {
+			_ = zw.Close()
+			http.Error(w, fmt.Sprintf("%s のCSV生成に失敗しました: %v", t, err), http.StatusInternalServerError)
+			return
+		}
+
+		entryWriter, err := zw.Create(fmt.Sprintf("%s.csv", t))
+		if err != nil {
+			_ = zw.Close()
+			http.Error(w, fmt.Sprintf("ZIPエントリ作成に失敗しました (%s): %v", t, err), http.StatusInternalServerError)
+			return
+		}
+
+		if _, err := entryWriter.Write(csvBuf.Bytes()); err != nil {
+			_ = zw.Close()
+			http.Error(w, fmt.Sprintf("ZIP書き込みに失敗しました (%s): %v", t, err), http.StatusInternalServerError)
+			return
+		}
+	}
+
+	if err := zw.Close(); err != nil {
+		http.Error(w, fmt.Sprintf("ZIPの完了処理に失敗しました: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	fileName := fmt.Sprintf("all_tables_export_%s.zip", time.Now().Format("20060102_150405"))
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", fileName))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(zipBuf.Bytes())
+}
+
 // HandleExport CSVエクスポート
 func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "許可されていないメソッドです", http.StatusMethodNotAllowed)
 		return
 	}
-
 	targetType := r.URL.Query().Get("type")
+	if targetType == "all" {
+		h.handleExportAllZip(w)
+		return
+	}
 	fileName := fmt.Sprintf("%s_export.csv", targetType)
 
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")

@@ -120,6 +120,28 @@ func (r *supplierRepository) AddItemPrice(tx *gorm.DB, ip *model.ItemPrice) erro
 		ip.RevisionReason = "最新仕入価格"
 	}
 
+	// CSVインポート等で price_id が明示指定されている場合、既存IDとの重複衝突を防ぐ
+	if ip.PriceID > 0 {
+		var existingByID model.ItemPrice
+		errByID := dbTx.Where("price_id = ?", ip.PriceID).First(&existingByID).Error
+		if errByID == nil {
+			updates := map[string]interface{}{
+				"supplier_id":     ip.SupplierID,
+				"item_id":         ip.ItemID,
+				"purchase_price":  ip.PurchasePrice,
+				"start_date":      ip.StartDate,
+				"revision_reason": ip.RevisionReason,
+			}
+			if !ip.UpdatedAt.IsZero() {
+				updates["updated_at"] = ip.UpdatedAt
+			}
+			return dbTx.Model(&existingByID).Updates(updates).Error
+		}
+		if errByID != gorm.ErrRecordNotFound {
+			return errByID
+		}
+	}
+
 	// 1. 該当する仕入先・品目の「直近（最新）のレコード」を1件取得する
 	var latest model.ItemPrice
 	err := dbTx.Where("supplier_id = ? AND item_id = ?", ip.SupplierID, ip.ItemID).

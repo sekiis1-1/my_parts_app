@@ -75,7 +75,11 @@ const emit = defineEmits(['file-change', 'submit']);
     <p class="description">
       CSVファイルをアップロードしてデータを一括登録します。<br />
       <span class="notice">
-        ※ 外部キー制約保護のため「①独立・分類マスタ ➔ ②品目マスタ ➔ ③単価・業務データ」の順序で登録してください。
+        ※ 外部キー制約保護のため、以下の順序（全12テーブル）で登録してください：<br />
+        ① 分類階層：大分類カテゴリ（<code>categories</code>）➔ 中分類カテゴリ（<code>sub_categories</code>）➔ 小分類カテゴリ（<code>small_categories</code>）<br />
+        ② 基本マスタ：仕入先（<code>suppliers</code>）・メーカー（<code>makers</code>）・従業員（<code>employees</code>）<br />
+        ③ 品目・単価：品目（<code>items</code>）➔ 仕入先取扱設定（<code>supplier_items</code>）➔ 仕入単価改定履歴（<code>item_prices</code>）<br />
+        ④ 発注データ：発注ヘッダー（<code>purchase_orders</code>）➔ 発注現場グループ（<code>purchase_order_sites</code>）➔ 発注明細（<code>purchase_order_items</code>）
       </span>
     </p>
     <form @submit.prevent="emit('submit')" class="form-container">

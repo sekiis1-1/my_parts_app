@@ -29,8 +29,9 @@ func NewItemService(itemRepo repository.ItemRepository, categoryRepo repository.
 }
 
 func (s *itemService) UpsertItem(item *model.Item) error {
-	// 1. string_utils.go の関数を使って品名や型式を正規化（スペース統一など）
-	item.ItemName = utils.NormalizeText(item.ItemName)
+	// 1. string_utils.go の関数を使って品名と型式を正規化
+	// 品名は NormalizeItemName（カナ/漢字直後のハイフン類→'ー'、英数字直後→'-'）、型式は NormalizeText に統一
+	item.ItemName = utils.NormalizeItemName(item.ItemName)
 	item.ItemNumber = utils.NormalizeText(item.ItemNumber)
 
 	if item.ItemName == "" {

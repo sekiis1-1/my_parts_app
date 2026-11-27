@@ -9,6 +9,8 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 
+var logWriter io.Writer = os.Stdout
+
 func InitLogger(logPath string) error {
 	dir := filepath.Dir(logPath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -26,8 +28,15 @@ func InitLogger(logPath string) error {
 
 	// コンソール出力とローテーションログファイルへ同時に出力
 	multiWriter := io.MultiWriter(os.Stdout, fileLogger)
+	logWriter = multiWriter
+
 	log.SetOutput(multiWriter)
 	log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds | log.Lshortfile)
 
 	return nil
+}
+
+// Writer はコンソールとログファイルの両方へ出力する io.Writer を返します
+func Writer() io.Writer {
+	return logWriter
 }

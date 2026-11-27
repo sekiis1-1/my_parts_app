@@ -92,7 +92,13 @@ func main() {
 		// stockService,
 		// assetService,
 		makerService,
+		poService,
 	)
+
+	// 初回起動時の初期CSVファイル取込
+	if err := database.ImportInitialCSVFiles(csvHandler, "seed_csv"); err != nil {
+		log.Fatalf("初期CSVインポートエラー: %v", err)
+	}
 
 	// 5. ルーター構築
 	handlers := router.Handlers{
@@ -110,15 +116,15 @@ func main() {
 	appRouter := router.NewRouter(handlers, my_parts_app.FrontendFS)
 
 	// 6. アスキーアート表示
-	myFigure1 := figure.NewFigure("Aiwa Elevator", "doom", true)
-	myFigure2 := figure.NewFigure("Parts System", "doom", true)
+	myFigure1 := figure.NewFigure("Elevator", "doom", true)
+	myFigure2 := figure.NewFigure("Ops Hub", "doom", true)
 	myFigure1.Print()
 	myFigure2.Print()
 
 	// 7. サーバー起動
 	addr := fmt.Sprintf(":%d", cfg.Port)
 	fmt.Printf("==================================================\n")
-	log.Printf("  社内パーツ管理システム 起動完了\n")
+	log.Printf("  社内業務管理システム 起動完了\n")
 	log.Printf("  URL: http://localhost:%d\n", cfg.Port)
 	fmt.Printf("==================================================\n")
 

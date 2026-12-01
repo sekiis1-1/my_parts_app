@@ -42,3 +42,6 @@ config.json
 
 # documents
 .notes_files/*
+
+# drive
+.tmp.driveupload

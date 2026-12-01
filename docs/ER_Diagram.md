@@ -59,6 +59,7 @@ erDiagram
         string phone "電話番号"
         string email "メールアドレス"
         string notes "備考・メモ"
+    }
 
     SupplierItems {
         string supplier_id PK, FK "仕入先ID"

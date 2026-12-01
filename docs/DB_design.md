@@ -15,15 +15,19 @@
 | 1 | `categories` | 大分類マスタ | 品目の最上位カテゴリを管理 | Phase 1 (独立マスタ) |
 | 2 | `sub_categories` | 中分類マスタ | 大分類に紐づく第2階層のカテゴリを管理 | Phase 2 (階層マスタ) |
 | 3 | `small_categories` | 小分類マスタ | 中分類に紐づく第3階層のカテゴリ（採番ルール用）を管理 | Phase 2 (階層マスタ) |
-| 4 | `items` | 品目マスタ | システムの中核となるパーツ・資材・品目情報を管理 | Phase 3 (中核マスタ) |
-| 5 | `suppliers` | 仕入先マスタ | パーツの仕入先（メーカー・商事会社等）を管理 | Phase 1 (独立マスタ) |
-| 6 | `supplier_items` | 仕入先取扱品目 | 仕入先ごとの取扱品番や発注単位などの設定を管理 | Phase 4 (取引・単価) |
-| 7 | `item_prices` | 単価履歴 | 仕入先・品目ごとの仕入単価の改定履歴を管理 | Phase 4 (取引・単価) |
-| 8 | `warehouses` | 倉庫・拠点マスタ | 保管エリア・倉庫情報を管理 | Phase 1 (独立マスタ) |
-| 9 | `stocks` | 拠点別現在庫 | 倉庫ごとの品目の現在庫数および棚番を管理 | Phase 5 (在庫・入出庫) |
-| 10 | `stock_transactions` | 入出庫履歴 | 入庫・出庫・棚卸調整の履歴を追跡・記録 | Phase 5 (在庫・入出庫) |
-| 11 | `managed_assets` | 個体管理資産 | シリアルNoやIMEI等による個体識別および貸与状態を管理 | Phase 6 (資産管理) |
-| 12 | `employees` | 従業員マスタ | 作業担当者および資産の使用者を管理 | Phase 1 (独立マスタ) |
+| 4 | `makers` | メーカーマスタ | パーツ・資材の製造メーカー情報を管理 | Phase 1 (独立マスタ) |
+| 5 | `items` | 品目マスタ | システムの中核となるパーツ・資材・品目情報を管理 | Phase 3 (中核マスタ) |
+| 6 | `suppliers` | 仕入先マスタ | パーツの仕入先（メーカー・商事会社等）を管理 | Phase 1 (独立マスタ) |
+| 7 | `supplier_items` | 仕入先取扱品目 | 仕入先ごとの取扱品番や発注単位などの設定を管理 | Phase 4 (取引・単価) |
+| 8 | `item_prices` | 単価履歴 | 仕入先・品目ごとの仕入単価の改定履歴を管理 | Phase 4 (取引・単価) |
+| 9 | `purchase_orders` | 発注ヘッダー | 仕入先単位の発注基本情報・合計金額・ステータスを管理 | Phase 5 (発注・入荷) |
+| 10 | `purchase_order_sites` | 発注現場グループ | 発注に紐づく納入先現場および現場担当者を管理（三層構造の第2層） | Phase 5 (発注・入荷) |
+| 11 | `purchase_order_items` | 発注明細 | 現場ごとの発注明細（数量・単価・送料・入荷状態）を管理（三層構造の第3層） | Phase 5 (発注・入荷) |
+| 12 | `warehouses` | 倉庫・拠点マスタ | 保管エリア・倉庫情報を管理 | Phase 1 (独立マスタ) |
+| 13 | `stocks` | 拠点別現在庫 | 倉庫ごとの品目の現在庫数および棚番を管理 | Phase 6 (在庫・入出庫) |
+| 14 | `stock_transactions` | 入出庫履歴 | 入庫・出庫・棚卸調整の履歴を追跡・記録 | Phase 6 (在庫・入出庫) |
+| 15 | `managed_assets` | 個体管理資産 | シリアルNoやIMEI等による個体識別および貸与状態を管理 | Phase 7 (資産管理) |
+| 16 | `employees` | 従業員マスタ | 作業担当者・発注登録者および資産の使用者を管理 | Phase 1 (独立マスタ) |
 
 ---
 
@@ -63,27 +67,38 @@
 
 ---
 
-### 3.4 `items`（品目マスタ）
+### 3.4 `makers`（メーカーマスタ）
+* **概要** : パーツ・資材の製造メーカー管理用マスタ
+
+| カラム物理名 | 論理名 | データ型 | 制約 | 初期値 | 説明・備考 |
+|---|---|---|---|---|---|
+| `maker_id` | メーカーID | TEXT / INTEGER | PRIMARY KEY | - | メーカー識別ID |
+| `maker_name` | メーカー名 | TEXT | UNIQUE, NOT NULL | - | 例: 富士電機, オムロン |
+
+---
+
+### 3.5 `items`（品目マスタ）
 * **概要** : パーツ・資材の中核マスタ
 
 | カラム物理名 | 論理名 | データ型 | 制約 | 初期値 | 説明・備考 |
 |---|---|---|---|---|---|
 | `item_id` | 品目コード (SKU) | TEXT | PRIMARY KEY | - | 例: `ITM-RLY-00001` |
 | `small_category_id` | 小分類ID | TEXT | FK, NOT NULL | - | `small_categories(small_category_id)` を参照 |
-| `item_type` | 品目タイプ | TEXT | - | NULL | 例: `PARTS` |
+| `item_type` | 品目タイプ | TEXT | - | NULL | 例: `パーツ`, `サービス` |
 | `maker` | メーカー | TEXT | - | NULL | 例: 富士電機 |
 | `item_name` | 品名 | TEXT | NOT NULL | - | 品目名称 |
 | `item_number` | 型式 / メーカー品番 | TEXT | - | NULL | 例: `SH-4` |
 | `notes` | 補足 | TEXT | - | NULL | 補足情報 |
-| `unit` | 数量単位 | TEXT | NOT NULL | `'個'` | 例: 個, 缶, m, 本, 機 |
+| `unit` | 数量単位 | TEXT | NOT NULL | `'個'` | 例: 個, ケース, 式, 缶, m |
 | `selling_price` | 現在の売価 | REAL | - | `0` | 販売・提供価格 |
 | `selling_price_updated_at` | 売価更新日時 | DATETIME | - | NULL | 売価最終更新日 |
 | `reorder_point` | 発注点 | INTEGER | - | `0` | 在庫アラート基準数 |
 | `is_asset_managed` | 個体管理フラグ | INTEGER | - | `0` | 0:対象外, 1:個体管理対象 |
+| `updated_at` | 更新日時 | DATETIME | - | `CURRENT_TIMESTAMP` | レコード最終更新日時 |
 
 ---
 
-### 3.5 `suppliers`（仕入先マスタ）
+### 3.6 `suppliers`（仕入先マスタ）
 * **概要** : 部品・パーツの調達先情報
 
 | カラム物理名 | 論理名 | データ型 | 制約 | 初期値 | 説明・備考 |
@@ -97,7 +112,7 @@
 
 ---
 
-### 3.6 `supplier_items`（仕入先取扱品目）
+### 3.7 `supplier_items`（仕入先取扱品目）
 * **概要** : 品目と仕入先の紐付けおよび取引条件
 
 | カラム物理名 | 論理名 | データ型 | 制約 | 初期値 | 説明・備考 |
@@ -109,11 +124,12 @@
 | `min_order_qty` | 最小発注数量 | INTEGER | - | `1` | MOI |
 | `packing_unit_qty` | 梱包単位数量 | INTEGER | - | `1` | 発注単位 |
 | `is_primary` | メイン仕入先フラグ | INTEGER | - | `0` | 0:通常, 1:メイン仕入先 |
+| `latest_purchase_price` | 最新仕入単価 | REAL | - | `0` | 直近の仕入参考単価 |
 
 ---
 
-### 3.7 `item_prices`（仕入単価履歴）
-* **概要** : 仕入単価の改定履歴
+### 3.8 `item_prices`（仕入単価履歴）
+* **概要** : 仕入単価の改定履歴（同一仕入先・同一品目・同一単価の場合は `start_date` を更新するUpsert制御）
 
 | カラム物理名 | 論理名 | データ型 | 制約 | 初期値 | 説明・備考 |
 |---|---|---|---|---|---|
@@ -127,7 +143,50 @@
 
 ---
 
-### 3.8 `warehouses`（倉庫・拠点マスタ）
+### 3.9 `purchase_orders`（発注ヘッダー）
+* **概要** : 仕入先ごとの発注基本情報（三層構造の第1層）
+
+| カラム物理名 | 論理名 | データ型 | 制約 | 初期値 | 説明・備考 |
+|---|---|---|---|---|---|
+| `order_id` | 発注ID | TEXT | PRIMARY KEY | - | 発注管理番号 |
+| `order_date` | 発注日 | DATE / TEXT | NOT NULL | - | `YYYY-MM-DD` |
+| `supplier_id` | 仕入先ID | TEXT | FK, NOT NULL | - | `suppliers(supplier_id)` を参照 |
+| `employee_id` | 発注登録者ID | TEXT | FK, NOT NULL | - | `employees(employee_id)` を参照 |
+| `status` | 発注ステータス | TEXT | NOT NULL | `'ORDERED'` | `ORDERED`（発注済）, `PARTIAL`（一部入荷）, `RECEIVED`（入荷完了） |
+| `shipping_fee` | 送料合計 | REAL | - | `0` | 発注全体の送料合計額 |
+| `notes` | 全体備考 | TEXT | - | NULL | 納入に関する伝達事項・申し送り |
+
+---
+
+### 3.10 `purchase_order_sites`（発注現場グループ）
+* **概要** : 発注ヘッダー配下の納入先現場単位のグループ情報（三層構造の第2層）
+
+| カラム物理名 | 論理名 | データ型 | 制約 | 初期値 | 説明・備考 |
+|---|---|---|---|---|---|
+| `site_id` | 発注現場ID | INTEGER / TEXT | PRIMARY KEY | - | 現場グループ識別ID |
+| `order_id` | 発注ID | TEXT | FK, NOT NULL | - | `purchase_orders(order_id)` を参照 (ON DELETE CASCADE) |
+| `site_name` | 現場名 | TEXT | - | NULL | 工事現場名（空欄時は在庫補充扱い） |
+| `assigned_employee_id` | 現場担当者ID | TEXT | FK | NULL | `employees(employee_id)` を参照 |
+
+---
+
+### 3.11 `purchase_order_items`（発注明細）
+* **概要** : 現場グループ配下の個別の資材発注明細および入荷状態（三層構造の第3層）
+
+| カラム物理名 | 論理名 | データ型 | 制約 | 初期値 | 説明・備考 |
+|---|---|---|---|---|---|
+| `order_item_id` | 発注明細ID | INTEGER / TEXT | PRIMARY KEY | - | 明細識別ID |
+| `site_id` | 発注現場ID | INTEGER / TEXT | FK, NOT NULL | - | `purchase_order_sites(site_id)` を参照 (ON DELETE CASCADE) |
+| `item_id` | 品目コード | TEXT | FK, NOT NULL | - | `items(item_id)` を参照 |
+| `quantity` | 発注数量 | INTEGER | NOT NULL | `1` | 発注数 |
+| `unit_price` | 発注時単価 | REAL | - | `0` | 発注確定時の仕入単価 |
+| `shipping_fee` | 明細送料 | REAL | - | `0` | 明細単位の送料 |
+| `item_notes` | 明細備考 | TEXT | - | NULL | 品目ごとの備考 |
+| `is_received` | 入荷済フラグ | INTEGER / BOOLEAN | - | `0` | 0:未入荷, 1:入荷確定済 |
+
+---
+
+### 3.12 `warehouses`（倉庫・拠点マスタ）
 * **概要** : 実倉庫や社内保管エリア
 
 | カラム物理名 | 論理名 | データ型 | 制約 | 初期値 | 説明・備考 |
@@ -137,7 +196,7 @@
 
 ---
 
-### 3.9 `stocks`（拠点別現在庫）
+### 3.13 `stocks`（拠点別現在庫）
 * **概要** : 拠点・倉庫ごとの品目のリアルタイム在庫数およびロケーション
 
 | カラム物理名 | 論理名 | データ型 | 制約 | 初期値 | 説明・備考 |
@@ -149,7 +208,7 @@
 
 ---
 
-### 3.10 `stock_transactions`（入出庫・棚卸履歴）
+### 3.14 `stock_transactions`（入出庫・棚卸履歴）
 * **概要** : 在庫の変動理由および履歴ログ
 
 | カラム物理名 | 論理名 | データ型 | 制約 | 初期値 | 説明・備考 |
@@ -165,7 +224,7 @@
 
 ---
 
-### 3.11 `managed_assets`（個体管理資産）
+### 3.15 `managed_assets`（個体管理資産）
 * **概要** : 個体識別が必要な備品・社内資産の管理
 
 | カラム物理名 | 論理名 | データ型 | 制約 | 初期値 | 説明・備考 |
@@ -178,8 +237,8 @@
 
 ---
 
-### 3.12 `employees`（従業員マスタ）
-* **概要** : 社内ユーザーおよび資産の貸与先情報
+### 3.16 `employees`（従業員マスタ）
+* **概要** : 社内ユーザー、発注登録者、現場担当者および資産の貸与先情報
 
 | カラム物理名 | 論理名 | データ型 | 制約 | 初期値 | 説明・備考 |
 |---|---|---|---|---|---|
@@ -197,6 +256,12 @@
 * `supplier_items.item_id` -> `items.item_id` (`ON DELETE CASCADE`)
 * `item_prices.item_id` -> `items.item_id` (`ON DELETE CASCADE`)
 * `item_prices.supplier_id` -> `suppliers.supplier_id` (`ON DELETE CASCADE`)
+* `purchase_orders.supplier_id` -> `suppliers.supplier_id`
+* `purchase_orders.employee_id` -> `employees.employee_id`
+* `purchase_order_sites.order_id` -> `purchase_orders.order_id` (`ON DELETE CASCADE`)
+* `purchase_order_sites.assigned_employee_id` -> `employees.employee_id`
+* `purchase_order_items.site_id` -> `purchase_order_sites.site_id` (`ON DELETE CASCADE`)
+* `purchase_order_items.item_id` -> `items.item_id`
 * `stocks.item_id` -> `items.item_id` (`ON DELETE CASCADE`)
 * `stocks.warehouse_id` -> `warehouses.warehouse_id` (`ON DELETE CASCADE`)
 * `stock_transactions.item_id` -> `items.item_id`

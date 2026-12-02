@@ -44,3 +44,6 @@ logs/
 # テスト用jsonファイル
 test.json
 *_test.json
+
+# rules
+.agents/rules/*

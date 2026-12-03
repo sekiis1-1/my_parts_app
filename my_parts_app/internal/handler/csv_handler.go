@@ -316,7 +316,6 @@ func (h *CsvHandler) writeTableCSV(w io.Writer, targetType string) error {
 				"is_asset_managed",
 				"created_at",
 				"updated_at",
-				"small_category_name",
 			})
 			for _, item := range items {
 				_ = writer.Write([]string{
@@ -334,7 +333,6 @@ func (h *CsvHandler) writeTableCSV(w io.Writer, targetType string) error {
 					strconv.FormatBool(item.IsAssetManaged),
 					formatTimeVal(item.CreatedAt, "2006-01-02 15:04:05"),
 					formatTimeVal(item.UpdatedAt, "2006-01-02 15:04:05"),
-					item.SmallCategoryName,
 				})
 			}
 		}
@@ -537,7 +535,6 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 				"is_asset_managed",
 				"created_at",
 				"updated_at",
-				"small_category_name",
 			})
 			for _, item := range items {
 				_ = writer.Write([]string{
@@ -555,7 +552,6 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 					strconv.FormatBool(item.IsAssetManaged),
 					formatTimeVal(item.CreatedAt, "2006-01-02 15:04:05"),
 					formatTimeVal(item.UpdatedAt, "2006-01-02 15:04:05"),
-					item.SmallCategoryName,
 				})
 			}
 		}
@@ -1088,11 +1084,20 @@ func (h *CsvHandler) importItems(header []string, rows [][]string) error {
 
 		var sellingPriceUpdatedAt time.Time
 		if rawDate := rr.Get([]string{"selling_price_updated_at", "売価更新日", "仕入値更新日"}, 9); rawDate != "" {
+			if rawDate == "0000-00-00" || strings.HasPrefix(rawDate, "0000-") || strings.HasPrefix(rawDate, "0000/") {
+				return fmt.Errorf("%d行目: 無効な売価更新日です [%s]", i+2, rawDate)
+			}
 			parsedDate, err := utils.ParseFlexibleDate(rawDate)
 			if err != nil {
 				return fmt.Errorf("%d行目: 日付パースエラー [%s]: %w", i+2, rawDate, err)
 			}
+			if parsedDate.IsZero() || parsedDate.Year() < 1900 {
+				return fmt.Errorf("%d行目: 無効な売価更新日です [%s]", i+2, rawDate)
+			}
 			sellingPriceUpdatedAt = parsedDate
+		} else {
+			now := time.Now()
+			sellingPriceUpdatedAt = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 		}
 
 		reorderPoint, err := parseIntWithDefault(rr.Get([]string{"reorder_point", "発注点"}, 10), 0)

@@ -15,6 +15,7 @@ type ItemRepository interface {
 	GetItemByID(id string) (*model.Item, error)
 	GetItemByItemNumber(itemNumber string) (*model.Item, error)
 	GetCountByPrefix(prefix string) (int, error)
+	GetItemIDsByPrefix(prefix string) ([]string, error)
 }
 
 type itemRepository struct {
@@ -90,4 +91,10 @@ func (r *itemRepository) GetCountByPrefix(prefix string) (int, error) {
 	var count int64
 	err := r.db.Model(&model.Item{}).Where("item_id LIKE ?", prefix+"%").Count(&count).Error
 	return int(count), err
+}
+
+func (r *itemRepository) GetItemIDsByPrefix(prefix string) ([]string, error) {
+	var ids []string
+	err := r.db.Model(&model.Item{}).Where("item_id LIKE ?", prefix+"%").Pluck("item_id", &ids).Error
+	return ids, err
 }

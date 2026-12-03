@@ -70,21 +70,6 @@ const {
   handleRegisterItem
 } = useItems();
 
-// 日付フォーマットヘルパー（CSV出力用）
-const formatDate = (dateStr) => {
-  if (!dateStr) return '-';
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return '-';
-  return d.toLocaleDateString('ja-JP');
-};
-
-const formatDateTime = (dateStr) => {
-  if (!dateStr) return '-';
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return '-';
-  return d.toLocaleString('ja-JP');
-};
-
 // CSV値エスケープ用ヘルパー
 const escapeCsvCell = (val) => {
   if (val === null || val === undefined) return '""';
@@ -136,7 +121,7 @@ const exportCurrentListToCSV = () => {
     [
       escapeCsvCell(item.item_id || ''),
       escapeCsvCell(item.small_category_id || ''),
-      escapeCsvCell(item.item_type || 'パーツ'),
+      escapeCsvCell(item.item_type || 'PARTS'),
       escapeCsvCell(item.maker || ''),
       escapeCsvCell(item.item_name || ''),
       escapeCsvCell(item.item_number || ''),

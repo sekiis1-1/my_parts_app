@@ -25,6 +25,9 @@ func (h *ItemHandler) HandleItems(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		if list == nil {
+			list = []model.Item{}
+		}
 		json.NewEncoder(w).Encode(list)
 	case http.MethodPost:
 		var item model.Item
@@ -40,6 +43,7 @@ func (h *ItemHandler) HandleItems(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"message": "保存が完了しました",
 			"item_id": item.ItemID,
+			"item":    item,
 		})
 	default:
 		http.Error(w, "許可されていないメソッドです", http.StatusMethodNotAllowed)

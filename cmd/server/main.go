@@ -50,7 +50,7 @@ func main() {
 	categoryHandler := handler.NewCategoryHandler(categoryService)
 
 	itemRepo := repository.NewItemRepository(database.DB)
-	itemService := service.NewItemService(itemRepo, categoryRepo)
+	itemService := service.NewItemService(itemRepo)
 	itemHandler := handler.NewItemHandler(itemService)
 
 	supplierRepo := repository.NewSupplierRepository(database.DB)

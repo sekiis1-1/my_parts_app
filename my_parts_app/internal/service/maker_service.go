@@ -7,6 +7,8 @@ import (
 	"my_parts_app/internal/utils"
 	"strconv"
 	"strings"
+
+	"gorm.io/gorm"
 )
 
 type MakerService interface {
@@ -22,6 +24,17 @@ type makerService struct {
 
 func NewMakerService(repo repository.MakerRepository) MakerService {
 	return &makerService{repo: repo}
+}
+
+// WithTx はトランザクションをバインドしたサービスを返します
+func (s *makerService) WithTx(tx *gorm.DB) MakerService {
+	if tx == nil {
+		return s
+	}
+	if tc, ok := s.repo.(interface{ WithTx(*gorm.DB) repository.MakerRepository }); ok {
+		return &makerService{repo: tc.WithTx(tx)}
+	}
+	return s
 }
 
 func (s *makerService) UpsertMaker(maker *model.Maker) error {

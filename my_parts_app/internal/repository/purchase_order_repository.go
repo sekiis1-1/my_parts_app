@@ -17,6 +17,8 @@ type PurchaseOrderRepository interface {
 	CreateOrder(tx *gorm.DB, order *model.PurchaseOrder) error
 	GetOrderByID(orderID int) (*model.PurchaseOrder, error)
 	GetAllOrders() ([]model.PurchaseOrder, error)
+	GetAllOrderSites() ([]model.PurchaseOrderSite, error)
+	GetAllOrderItems() ([]model.PurchaseOrderItem, error)
 	UpdateOrderItemReceived(tx *gorm.DB, orderItemID int, receivedAt time.Time) error
 	UpdateOrderStatus(tx *gorm.DB, orderID int, status string) error
 	UpsertOrder(tx *gorm.DB, order *model.PurchaseOrder) error
@@ -33,6 +35,21 @@ func NewPurchaseOrderRepository(db *gorm.DB, supplierRepo SupplierRepository) Pu
 	return &purchaseOrderRepository{
 		db:           db,
 		supplierRepo: supplierRepo,
+	}
+}
+
+// WithTx は指定されたトランザクションをバインドしたリポジトリを返します
+func (r *purchaseOrderRepository) WithTx(tx *gorm.DB) PurchaseOrderRepository {
+	if tx == nil {
+		return r
+	}
+	supRepo := r.supplierRepo
+	if tc, ok := r.supplierRepo.(interface{ WithTx(*gorm.DB) SupplierRepository }); ok {
+		supRepo = tc.WithTx(tx)
+	}
+	return &purchaseOrderRepository{
+		db:           tx,
+		supplierRepo: supRepo,
 	}
 }
 
@@ -116,7 +133,8 @@ func (r *purchaseOrderRepository) GetOrderByID(orderID int) (*model.PurchaseOrde
 	// 1. ヘッダー取得
 	err := r.db.Table("purchase_orders po").
 		Select(`po.order_id, po.order_date, po.supplier_id, s.supplier_name,
-				po.employee_id, e.employee_name, po.shipping_fee, po.status, po.notes`).
+				po.employee_id, e.employee_name, po.shipping_fee, po.status, po.notes,
+				po.created_at, po.updated_at`).
 		Joins("LEFT JOIN suppliers s ON po.supplier_id = s.supplier_id").
 		Joins("LEFT JOIN employees e ON po.employee_id = e.employee_id").
 		Where("po.order_id = ?", orderID).
@@ -133,7 +151,8 @@ func (r *purchaseOrderRepository) GetOrderByID(orderID int) (*model.PurchaseOrde
 	var sites []model.PurchaseOrderSite
 	err = r.db.Table("purchase_order_sites pos").
 		Select(`pos.order_site_id, pos.order_id, pos.site_name,
-				pos.assigned_employee_id, e.employee_name as assigned_employee_name`).
+				pos.assigned_employee_id, e.employee_name as assigned_employee_name,
+				pos.created_at, pos.updated_at`).
 		Joins("LEFT JOIN employees e ON pos.assigned_employee_id = e.employee_id").
 		Where("pos.order_id = ?", orderID).
 		Scan(&sites).Error
@@ -147,8 +166,12 @@ func (r *purchaseOrderRepository) GetOrderByID(orderID int) (*model.PurchaseOrde
 		var items []model.PurchaseOrderItem
 		err = r.db.Table("purchase_order_items poi").
 			Select(`poi.order_item_id, poi.order_id, poi.order_site_id, poi.item_id,
-					i.maker AS maker, i.item_name AS item_name, i.item_number AS item_number, i.unit AS unit,
-					poi.quantity, poi.unit_price, poi.shipping_fee, poi.received_at, poi.shipped_at, poi.item_notes`).
+					COALESCE(NULLIF(poi.maker, ''), i.maker, '') AS maker,
+					COALESCE(NULLIF(poi.item_name, ''), i.item_name, '') AS item_name,
+					COALESCE(NULLIF(poi.item_number, ''), i.item_number, '') AS item_number,
+					COALESCE(NULLIF(poi.unit, ''), i.unit, '') AS unit,
+					poi.quantity, poi.unit_price, poi.shipping_fee, poi.received_at, poi.shipped_at, poi.item_notes,
+					poi.created_at, poi.updated_at`).
 			Joins("LEFT JOIN items i ON poi.item_id = i.item_id").
 			Where("poi.order_site_id = ?", sites[i].OrderSiteID).
 			Scan(&items).Error
@@ -163,8 +186,12 @@ func (r *purchaseOrderRepository) GetOrderByID(orderID int) (*model.PurchaseOrde
 	var unassignedItems []model.PurchaseOrderItem
 	err = r.db.Table("purchase_order_items poi").
 		Select(`poi.order_item_id, poi.order_id, poi.order_site_id, poi.item_id,
-				i.maker AS maker, i.item_name AS item_name, i.item_number AS item_number, i.unit AS unit,
-				poi.quantity, poi.unit_price, poi.shipping_fee, poi.received_at, poi.shipped_at, poi.item_notes`).
+				COALESCE(NULLIF(poi.maker, ''), i.maker, '') AS maker,
+				COALESCE(NULLIF(poi.item_name, ''), i.item_name, '') AS item_name,
+				COALESCE(NULLIF(poi.item_number, ''), i.item_number, '') AS item_number,
+				COALESCE(NULLIF(poi.unit, ''), i.unit, '') AS unit,
+				poi.quantity, poi.unit_price, poi.shipping_fee, poi.received_at, poi.shipped_at, poi.item_notes,
+				poi.created_at, poi.updated_at`).
 		Joins("LEFT JOIN items i ON poi.item_id = i.item_id").
 		Where("poi.order_id = ? AND poi.order_site_id IS NULL", orderID).
 		Scan(&unassignedItems).Error
@@ -204,6 +231,59 @@ func (r *purchaseOrderRepository) GetAllOrders() ([]model.PurchaseOrder, error) 
 		return nil, err
 	}
 	return orders, nil
+}
+
+// GetAllOrderSites は全発注現場グループを日時・担当者名付きで一括取得します
+func (r *purchaseOrderRepository) GetAllOrderSites() ([]model.PurchaseOrderSite, error) {
+	var sites []model.PurchaseOrderSite
+	err := r.db.Table("purchase_order_sites pos").
+		Select(`
+			pos.order_site_id,
+			pos.order_id,
+			pos.site_name,
+			pos.assigned_employee_id,
+			COALESCE(e.employee_name, '') AS assigned_employee_name,
+			pos.created_at,
+			pos.updated_at
+		`).
+		Joins("LEFT JOIN employees e ON TRIM(pos.assigned_employee_id) = TRIM(e.employee_id)").
+		Order("pos.order_id DESC, pos.order_site_id ASC").
+		Scan(&sites).Error
+	if err != nil {
+		return nil, err
+	}
+	return sites, nil
+}
+
+// GetAllOrderItems は全発注明細を日時・品目スナップショット付きで一括取得します
+func (r *purchaseOrderRepository) GetAllOrderItems() ([]model.PurchaseOrderItem, error) {
+	var items []model.PurchaseOrderItem
+	err := r.db.Table("purchase_order_items poi").
+		Select(`
+			poi.order_item_id,
+			poi.order_id,
+			poi.order_site_id,
+			poi.item_id,
+			poi.quantity,
+			poi.unit_price,
+			poi.shipping_fee,
+			poi.received_at,
+			poi.shipped_at,
+			poi.item_notes,
+			poi.created_at,
+			poi.updated_at,
+			COALESCE(NULLIF(poi.maker, ''), i.maker, '') AS maker,
+			COALESCE(NULLIF(poi.item_name, ''), i.item_name, '') AS item_name,
+			COALESCE(NULLIF(poi.item_number, ''), i.item_number, '') AS item_number,
+			COALESCE(NULLIF(poi.unit, ''), i.unit, '') AS unit
+		`).
+		Joins("LEFT JOIN items i ON TRIM(poi.item_id) = TRIM(i.item_id)").
+		Order("poi.order_id DESC, poi.order_item_id ASC").
+		Scan(&items).Error
+	if err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 func (r *purchaseOrderRepository) UpdateOrderItemReceived(tx *gorm.DB, orderItemID int, receivedAt time.Time) error {
 	dbTx := tx
@@ -257,10 +337,20 @@ func (r *purchaseOrderRepository) UpsertOrder(tx *gorm.DB, order *model.Purchase
 		dbTx = r.db
 	}
 	if order.OrderID > 0 {
+		updatedAt := order.UpdatedAt
+		if updatedAt.IsZero() {
+			updatedAt = time.Now()
+		}
 		return dbTx.Clauses(clause.OnConflict{
 			Columns: []clause.Column{{Name: "order_id"}},
-			DoUpdates: clause.AssignmentColumns([]string{
-				"order_date", "supplier_id", "employee_id", "shipping_fee", "status", "notes", "updated_at",
+			DoUpdates: clause.Assignments(map[string]interface{}{
+				"order_date":   order.OrderDate,
+				"supplier_id":  order.SupplierID,
+				"employee_id":  order.EmployeeID,
+				"shipping_fee": order.ShippingFee,
+				"status":       order.Status,
+				"notes":        order.Notes,
+				"updated_at":   updatedAt,
 			}),
 		}).Create(order).Error
 	}
@@ -273,10 +363,17 @@ func (r *purchaseOrderRepository) UpsertOrderSite(tx *gorm.DB, site *model.Purch
 		dbTx = r.db
 	}
 	if site.OrderSiteID > 0 {
+		updatedAt := site.UpdatedAt
+		if updatedAt.IsZero() {
+			updatedAt = time.Now()
+		}
 		return dbTx.Clauses(clause.OnConflict{
 			Columns: []clause.Column{{Name: "order_site_id"}},
-			DoUpdates: clause.AssignmentColumns([]string{
-				"order_id", "site_name", "assigned_employee_id", "updated_at",
+			DoUpdates: clause.Assignments(map[string]interface{}{
+				"order_id":             site.OrderID,
+				"site_name":            site.SiteName,
+				"assigned_employee_id": site.AssignedEmployeeID,
+				"updated_at":           updatedAt,
 			}),
 		}).Create(site).Error
 	}
@@ -289,12 +386,37 @@ func (r *purchaseOrderRepository) UpsertOrderItem(tx *gorm.DB, item *model.Purch
 		dbTx = r.db
 	}
 	if item.OrderItemID > 0 {
+		updatedAt := item.UpdatedAt
+		if updatedAt.IsZero() {
+			updatedAt = time.Now()
+		}
+		updates := map[string]interface{}{
+			"order_id":      item.OrderID,
+			"order_site_id": item.OrderSiteID,
+			"item_id":       item.ItemID,
+			"quantity":      item.Quantity,
+			"unit_price":    item.UnitPrice,
+			"shipping_fee":  item.ShippingFee,
+			"received_at":   item.ReceivedAt,
+			"shipped_at":    item.ShippedAt,
+			"item_notes":    item.ItemNotes,
+			"updated_at":    updatedAt,
+		}
+		if item.Maker != "" {
+			updates["maker"] = item.Maker
+		}
+		if item.ItemName != "" {
+			updates["item_name"] = item.ItemName
+		}
+		if item.ItemNumber != "" {
+			updates["item_number"] = item.ItemNumber
+		}
+		if item.Unit != "" {
+			updates["unit"] = item.Unit
+		}
 		return dbTx.Clauses(clause.OnConflict{
-			Columns: []clause.Column{{Name: "order_item_id"}},
-			DoUpdates: clause.AssignmentColumns([]string{
-				"order_id", "order_site_id", "item_id", "quantity", "unit_price",
-				"shipping_fee", "received_at", "shipped_at", "item_notes", "updated_at",
-			}),
+			Columns:   []clause.Column{{Name: "order_item_id"}},
+			DoUpdates: clause.Assignments(updates),
 		}).Create(item).Error
 	}
 	return dbTx.Create(item).Error

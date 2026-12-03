@@ -4,6 +4,14 @@ defineProps({
     type: Boolean,
     default: false
   },
+  isExporting: {
+    type: Boolean,
+    default: false
+  },
+  exportErrorMessage: {
+    type: String,
+    default: ''
+  },
   exportGroups: {
     type: Array,
     default: () => [
@@ -62,9 +70,10 @@ const emit = defineEmits(['export', 'toggle']);
         <button
           type="button"
           class="btn-primary bulk-export-btn"
+          :disabled="isExporting"
           @click="emit('export', 'all')"
         >
-          全テーブル一括 CSV出力
+          {{ isExporting ? 'エクスポート中...' : '全テーブル一括 CSV出力' }}
         </button>
       </div>
 
@@ -81,11 +90,16 @@ const emit = defineEmits(['export', 'toggle']);
             :key="item.type"
             type="button"
             class="btn-primary export-btn"
+            :disabled="isExporting"
             @click="emit('export', item.type)"
           >
             {{ item.label }}
           </button>
         </div>
+      </div>
+
+      <div v-if="exportErrorMessage" class="export-error-box" role="alert">
+        {{ exportErrorMessage }}
       </div>
     </div>
   </div>
@@ -173,5 +187,15 @@ h4 {
   font-size: 0.98rem;
   color: #374151;
   margin: 0 0 10px;
+}
+
+.export-error-box {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  border: 1px solid #fca5a5;
+  background-color: #fef2f2;
+  color: #991b1b;
+  font-size: 0.875rem;
 }
 </style>

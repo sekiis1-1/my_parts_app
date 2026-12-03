@@ -1,6 +1,16 @@
 <script setup>
+import { ref } from 'vue';
+
 const targetType = defineModel('targetType', { type: String, default: '' });
-const fileInputRef = defineModel('fileInputRef', { type: Object, default: null });
+const fileInputRef = ref(null);
+
+const resetFileInput = () => {
+  if (fileInputRef.value) {
+    fileInputRef.value.value = '';
+  }
+};
+
+defineExpose({ resetFileInput });
 
 defineProps({
   selectedFile: {

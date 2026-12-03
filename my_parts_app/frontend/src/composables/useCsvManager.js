@@ -5,10 +5,12 @@ const LOADING_DELAY_MS = 300;
 export function useCsvManager() {
   const targetType = ref('');
   const selectedFile = ref(null);
-  const fileInputRef = ref(null);
+  const importCardRef = ref(null);
   const importResultMessage = ref('');
   const importResultType = ref('success'); // 'success' | 'warning' | 'error'
   const isUploading = ref(false);
+  const isExporting = ref(false);
+  const exportErrorMessage = ref('');
   const showLoadingIndicator = ref(false);
   const elapsedSeconds = ref(0);
   const isExportExpanded = ref(false);
@@ -66,17 +68,60 @@ export function useCsvManager() {
     isExportExpanded.value = !isExportExpanded.value;
   };
 
-  const downloadCsv = (type) => {
-    if (!type) return;
-    window.location.href = `/api/csv/export?type=${encodeURIComponent(type)}`;
+  const extractDownloadFileName = (contentDisposition, fallbackName) => {
+    if (!contentDisposition) return fallbackName;
+    const utf8Match = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i);
+    if (utf8Match && utf8Match[1]) {
+      try {
+        return decodeURIComponent(utf8Match[1].trim());
+      } catch {
+        // デコード失敗時は通常パターンへフォールバック
+      }
+    }
+    const plainMatch = contentDisposition.match(/filename="?([^";]+)"?/i);
+    if (plainMatch && plainMatch[1]) {
+      return plainMatch[1].trim();
+    }
+    return fallbackName;
+  };
+
+  const downloadCsv = async (type) => {
+    if (!type || isExporting.value) return;
+
+    isExporting.value = true;
+    exportErrorMessage.value = '';
+
+    try {
+      const res = await fetch(`/api/csv/export?type=${encodeURIComponent(type)}`);
+      if (!res.ok) {
+        const errText = (await res.text()).trim();
+        exportErrorMessage.value = errText || `エクスポートに失敗しました (HTTP ${res.status})`;
+        return;
+      }
+
+      const blob = await res.blob();
+      const fallbackName = type === 'all' ? 'all_tables_export.zip' : `${type}_export.csv`;
+      const fileName = extractDownloadFileName(res.headers.get('Content-Disposition'), fallbackName);
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', fileName);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      exportErrorMessage.value = 'エクスポート通信エラー: ' + err.message;
+    } finally {
+      isExporting.value = false;
+    }
   };
 
   const resetForm = () => {
     selectedFile.value = null;
     targetType.value = '';
-    if (fileInputRef.value) {
-      fileInputRef.value.value = '';
-    }
+    importCardRef.value?.resetFileInput?.();
   };
 
   const uploadCsv = async () => {
@@ -95,21 +140,25 @@ export function useCsvManager() {
         body: formData
       });
 
-      const resText = await res.text();
-      const message =
-        resText.trim() || (res.ok ? 'CSVのインポートが完了しました' : 'インポートに失敗しました');
+      const contentType = res.headers.get('content-type') || '';
 
-      if (res.ok) {
-        importResultType.value = 'success';
-        importResultMessage.value = message;
+      if (res.ok && contentType.includes('application/json')) {
+        const data = await res.json();
+        importResultType.value = data.status === 'warning' ? 'warning' : 'success';
+        importResultMessage.value = data.message || 'CSVのインポートが完了しました';
         resetForm();
       } else {
-        const hasPartialSuccess =
-          message.includes('登録完了:') && !message.includes('登録完了: 0 件');
-        importResultType.value = hasPartialSuccess ? 'warning' : 'error';
-        importResultMessage.value = message;
-        if (hasPartialSuccess) {
+        const resText = await res.text();
+        const message =
+          resText.trim() || (res.ok ? 'CSVのインポートが完了しました' : 'インポートに失敗しました');
+
+        if (res.ok) {
+          importResultType.value = 'success';
+          importResultMessage.value = message;
           resetForm();
+        } else {
+          importResultType.value = 'error';
+          importResultMessage.value = message;
         }
       }
     } catch (err) {
@@ -123,10 +172,12 @@ export function useCsvManager() {
   return {
     targetType,
     selectedFile,
-    fileInputRef,
+    importCardRef,
     importResultMessage,
     importResultType,
     isUploading,
+    isExporting,
+    exportErrorMessage,
     showLoadingIndicator,
     elapsedSeconds,
     isExportExpanded,

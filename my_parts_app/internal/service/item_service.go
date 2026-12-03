@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 type ItemService interface {
@@ -26,6 +28,17 @@ func NewItemService(itemRepo repository.ItemRepository) ItemService {
 	return &itemService{
 		itemRepo: itemRepo,
 	}
+}
+
+// WithTx はトランザクションをバインドしたサービスを返します
+func (s *itemService) WithTx(tx *gorm.DB) ItemService {
+	if tx == nil {
+		return s
+	}
+	if tc, ok := s.itemRepo.(interface{ WithTx(*gorm.DB) repository.ItemRepository }); ok {
+		return &itemService{itemRepo: tc.WithTx(tx)}
+	}
+	return s
 }
 
 func (s *itemService) UpsertItem(item *model.Item) error {
@@ -130,6 +143,58 @@ func (s *itemService) UpsertItem(item *model.Item) error {
 		*item = *saved
 	}
 	return nil
+}
+
+// UpsertItemFromCSV は重複検証済みのCSV行を高速かつCSV日時を保持して登録・更新します
+func (s *itemService) UpsertItemFromCSV(item *model.Item) error {
+	if item == nil {
+		return fmt.Errorf("品目データが指定されていません")
+	}
+
+	utils.TrimStrings(
+		&item.ItemID,
+		&item.SmallCategoryID,
+		&item.ItemType,
+		&item.Maker,
+		&item.Unit,
+		&item.Notes,
+	)
+
+	item.ItemID = utils.NormalizeText(item.ItemID)
+	item.SmallCategoryID = utils.DefaultIfEmpty(utils.NormalizeText(item.SmallCategoryID), "NOT")
+	item.ItemName = utils.NormalizeItemName(item.ItemName)
+	item.ItemNumber = utils.NormalizeText(item.ItemNumber)
+
+	if item.ItemName == "" {
+		return fmt.Errorf("品目名は必須です")
+	}
+	if item.SellingPrice < 0 {
+		return fmt.Errorf("売価は0以上で指定してください")
+	}
+	if item.ReorderPoint < 0 {
+		return fmt.Errorf("発注点は0以上で指定してください")
+	}
+
+	if item.ItemID == "" {
+		nextID, err := s.GenerateNextItemID(item.SmallCategoryID)
+		if err != nil {
+			return err
+		}
+		item.ItemID = nextID
+	}
+
+	if item.SellingPriceUpdatedAt == nil || item.SellingPriceUpdatedAt.IsZero() {
+		now := time.Now()
+		item.SellingPriceUpdatedAt = &now
+	}
+
+	item.ItemType = normalizeAndDefaultItemType(item.ItemType)
+	if item.ItemType != "PARTS" && item.ItemType != "SERVICE" {
+		return fmt.Errorf("品目タイプは PARTS または SERVICE を指定してください: %s", item.ItemType)
+	}
+	item.Unit = utils.DefaultIfEmpty(item.Unit, "個")
+
+	return s.itemRepo.UpsertItem(item)
 }
 
 func (s *itemService) GetAllItems() ([]model.Item, error) {

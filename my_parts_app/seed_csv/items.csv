@@ -1,4 +1,4 @@
-﻿item_id,small_category_id,item_type,maker,item_name,item_number,notes,unit,selling_price,selling_price_updated_at,reorder_point,is_asset_managed,created_at,updated_at,small_category_name
+﻿item_id,small_category_id,item_type,maker,item_name,item_number,notes,unit,purchase_price,selling_price_updated_at,reorder_point,is_asset_managed,created_at,updated_at,small_category_name
 ,BRD,PARTS,富士電機,集積回路,個,,個,600.00,2026-11-25 16:05:15,0,false,2026-10-08 10:40:30,2026-11-25 17:11:12,
 ,BRD,PARTS,富士電機,FREX-PC NBシリーズ 基本ユニット,NB0P14R3-AC,入力8点 出力6点 AC100～240V,個,6970.00,2026-11-25 14:23:26,0,false,2026-10-08 10:40:32,2026-11-25 17:11:12,制御基板・マイコン
 ,BRD,PARTS,富士電機,FLEX-PC NBシリーズ 基本ユニット,NB2U36R-11,入力18点 出力18点 AC100～240V,個,40460.00,2026-11-25 13:09:31,0,false,2026-10-08 10:40:32,2026-11-25 17:11:12,制御基板・マイコン

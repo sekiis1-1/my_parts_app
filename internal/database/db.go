@@ -47,9 +47,15 @@ func InitDB(dbPath string) error {
 		return fmt.Errorf("DB接続確認エラー: %w", err)
 	}
 
-	// WALモード有効化 (GORM Execの戻り値は *gorm.DB のため .Error で判定)
+	// SQLite の接続プールを1本に固定し、WAL・外部キー設定を全クエリで一貫維持する
+	sqlDB.SetMaxOpenConns(1)
+
+	// WALモードおよび外部キー制約有効化
 	if err := DB.Exec("PRAGMA journal_mode=WAL;").Error; err != nil {
 		return fmt.Errorf("WALモード設定エラー: %w", err)
+	}
+	if err := DB.Exec("PRAGMA foreign_keys = ON;").Error; err != nil {
+		return fmt.Errorf("外部キー設定エラー: %w", err)
 	}
 
 	fmt.Println("SQLiteデータベースへの接続に成功しました")

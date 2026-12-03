@@ -16,6 +16,7 @@ type SupplierRepository interface {
 	GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error)
 	GetSupplierItemsByItemID(itemID string) ([]model.SupplierItem, error)
 	AddItemPrice(tx *gorm.DB, ip *model.ItemPrice) error
+	UpsertItemPriceFromCSV(ip *model.ItemPrice) error
 	GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error)
 
 	GetAllSupplierItems() ([]model.SupplierItem, error)
@@ -28,6 +29,14 @@ type supplierRepository struct {
 
 func NewSupplierRepository(db *gorm.DB) SupplierRepository {
 	return &supplierRepository{db: db}
+}
+
+// WithTx は指定されたトランザクションをバインドしたリポジトリを返します
+func (r *supplierRepository) WithTx(tx *gorm.DB) SupplierRepository {
+	if tx == nil {
+		return r
+	}
+	return &supplierRepository{db: tx}
 }
 
 func (r *supplierRepository) UpsertSupplier(s *model.Supplier) error {
@@ -166,6 +175,33 @@ func (r *supplierRepository) AddItemPrice(tx *gorm.DB, ip *model.ItemPrice) erro
 
 	// 3. 履歴がまだない、または価格が前回から変更（値上げ・値下げ）された場合は新規作成
 	return dbTx.Create(ip).Error
+}
+
+// UpsertItemPriceFromCSV はCSVインポート用に price_id を主キーとして単価履歴を登録・更新します
+func (r *supplierRepository) UpsertItemPriceFromCSV(ip *model.ItemPrice) error {
+	if ip.PriceID <= 0 {
+		return r.AddItemPrice(nil, ip)
+	}
+
+	if ip.RevisionReason == "" {
+		ip.RevisionReason = "最新仕入価格"
+	}
+	updatedAt := ip.UpdatedAt
+	if updatedAt.IsZero() {
+		updatedAt = time.Now()
+	}
+
+	return r.db.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "price_id"}},
+		DoUpdates: clause.Assignments(map[string]interface{}{
+			"supplier_id":     ip.SupplierID,
+			"item_id":         ip.ItemID,
+			"purchase_price":  ip.PurchasePrice,
+			"start_date":      ip.StartDate,
+			"revision_reason": ip.RevisionReason,
+			"updated_at":      updatedAt,
+		}),
+	}).Create(ip).Error
 }
 
 func (r *supplierRepository) GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error) {

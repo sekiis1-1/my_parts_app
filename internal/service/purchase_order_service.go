@@ -5,7 +5,10 @@ import (
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/repository"
 	"my_parts_app/internal/utils"
+	"strings"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 type PurchaseOrderService interface {
@@ -13,6 +16,8 @@ type PurchaseOrderService interface {
 	CreateBulkOrders(input *model.BulkCreatePurchaseOrderInput) ([]*model.PurchaseOrder, error)
 	GetOrderByID(orderID int) (*model.PurchaseOrder, error)
 	GetAllOrders() ([]model.PurchaseOrder, error)
+	GetAllOrderSites() ([]model.PurchaseOrderSite, error)
+	GetAllOrderItems() ([]model.PurchaseOrderItem, error)
 	ReceiveOrderItem(orderID, orderItemID int, warehouseID, employeeID string) error
 	UpsertOrderFromCSV(order *model.PurchaseOrder) error
 	UpsertOrderSiteFromCSV(site *model.PurchaseOrderSite) error
@@ -40,6 +45,25 @@ func NewPurchaseOrderService(poRepo repository.PurchaseOrderRepository, itemRepo
 	return &purchaseOrderService{
 		poRepo:   poRepo,
 		itemRepo: ir,
+	}
+}
+
+// WithTx はトランザクションをバインドしたサービスを返します
+func (s *purchaseOrderService) WithTx(tx *gorm.DB) PurchaseOrderService {
+	if tx == nil {
+		return s
+	}
+	poRepo := s.poRepo
+	if tc, ok := s.poRepo.(interface{ WithTx(*gorm.DB) repository.PurchaseOrderRepository }); ok {
+		poRepo = tc.WithTx(tx)
+	}
+	itemRepo := s.itemRepo
+	if tc, ok := s.itemRepo.(interface{ WithTx(*gorm.DB) repository.ItemRepository }); ok {
+		itemRepo = tc.WithTx(tx)
+	}
+	return &purchaseOrderService{
+		poRepo:   poRepo,
+		itemRepo: itemRepo,
 	}
 }
 
@@ -192,20 +216,49 @@ func (s *purchaseOrderService) GetAllOrders() ([]model.PurchaseOrder, error) {
 	return s.poRepo.GetAllOrders()
 }
 
+func (s *purchaseOrderService) GetAllOrderSites() ([]model.PurchaseOrderSite, error) {
+	return s.poRepo.GetAllOrderSites()
+}
+
+func (s *purchaseOrderService) GetAllOrderItems() ([]model.PurchaseOrderItem, error) {
+	return s.poRepo.GetAllOrderItems()
+}
+
 // UpsertOrderFromCSV はCSVインポート用に発注ヘッダーを登録・更新します
 func (s *purchaseOrderService) UpsertOrderFromCSV(order *model.PurchaseOrder) error {
-	utils.TrimStrings(&order.SupplierID, &order.EmployeeID, &order.Notes, &order.OrderDate)
-	order.Status = utils.DefaultIfEmpty(order.Status, "ORDERED")
-	order.OrderDate = utils.ParseToDate(order.OrderDate).Format("2006-01-02")
+	utils.TrimStrings(&order.SupplierID, &order.EmployeeID, &order.Notes, &order.OrderDate, &order.Status)
+	order.SupplierID = utils.NormalizeText(order.SupplierID)
+	order.EmployeeID = utils.NormalizeText(order.EmployeeID)
+	order.Status = strings.ToUpper(utils.DefaultIfEmpty(order.Status, "ORDERED"))
+
 	if order.SupplierID == "" || order.EmployeeID == "" {
 		return fmt.Errorf("仕入先および担当従業員は必須です")
 	}
+	if order.ShippingFee < 0 {
+		return fmt.Errorf("送料は0以上で指定してください")
+	}
+	switch order.Status {
+	case "ORDERED", "PARTIAL", "RECEIVED", "CANCELLED":
+	default:
+		return fmt.Errorf("発注状態が不正です: %s", order.Status)
+	}
+
+	if order.OrderDate == "" {
+		return fmt.Errorf("発注日時は必須です")
+	}
+	parsedDate, err := utils.ParseFlexibleDate(order.OrderDate)
+	if err != nil || parsedDate.IsZero() || parsedDate.Year() < 1900 {
+		return fmt.Errorf("発注日時の形式が不正です: %s", order.OrderDate)
+	}
+	order.OrderDate = parsedDate.Format("2006-01-02")
+
 	return s.poRepo.UpsertOrder(nil, order)
 }
 
 // UpsertOrderSiteFromCSV はCSVインポート用に発注現場グループを登録・更新します
 func (s *purchaseOrderService) UpsertOrderSiteFromCSV(site *model.PurchaseOrderSite) error {
 	utils.TrimStrings(&site.SiteName, &site.AssignedEmployeeID)
+	site.AssignedEmployeeID = utils.NormalizeText(site.AssignedEmployeeID)
 	if site.OrderID <= 0 {
 		return fmt.Errorf("有効な発注IDが必要です")
 	}
@@ -217,9 +270,25 @@ func (s *purchaseOrderService) UpsertOrderSiteFromCSV(site *model.PurchaseOrderS
 
 // UpsertOrderItemFromCSV はCSVインポート用に発注明細を登録・更新します
 func (s *purchaseOrderService) UpsertOrderItemFromCSV(item *model.PurchaseOrderItem) error {
-	utils.TrimStrings(&item.ItemID, &item.ItemNotes)
+	utils.TrimStrings(&item.ItemID, &item.ItemNotes, &item.Maker, &item.ItemName, &item.ItemNumber, &item.Unit)
+	item.ItemID = utils.NormalizeText(item.ItemID)
+	if item.Maker != "" {
+		item.Maker = utils.NormalizeSymbols(item.Maker)
+	}
+	if item.ItemName != "" {
+		item.ItemName = utils.NormalizeItemName(item.ItemName)
+	}
+	if item.ItemNumber != "" {
+		item.ItemNumber = utils.NormalizeText(item.ItemNumber)
+	}
 	if item.OrderID <= 0 || item.ItemID == "" {
 		return fmt.Errorf("発注IDおよび品目IDは必須です")
+	}
+	if item.Quantity <= 0 {
+		return fmt.Errorf("数量は1以上で指定してください")
+	}
+	if item.UnitPrice < 0 || item.ShippingFee < 0 {
+		return fmt.Errorf("単価・送料は0以上で指定してください")
 	}
 	return s.poRepo.UpsertOrderItem(nil, item)
 }

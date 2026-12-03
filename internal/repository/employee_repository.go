@@ -20,6 +20,14 @@ func NewEmployeeRepository(db *gorm.DB) EmployeeRepository {
 	return &employeeRepository{db: db}
 }
 
+// WithTx は指定されたトランザクションをバインドしたリポジトリを返します
+func (r *employeeRepository) WithTx(tx *gorm.DB) EmployeeRepository {
+	if tx == nil {
+		return r
+	}
+	return &employeeRepository{db: tx}
+}
+
 func (r *employeeRepository) UpsertEmployee(e *model.Employee) error {
 	return r.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "employee_id"}},

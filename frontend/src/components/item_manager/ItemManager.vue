@@ -114,6 +114,7 @@ const exportCurrentListToCSV = () => {
     'selling_price_updated_at',
     'reorder_point',
     'is_asset_managed',
+    'created_at',
     'updated_at'
   ];
 
@@ -131,6 +132,7 @@ const exportCurrentListToCSV = () => {
       escapeCsvCell(formatCsvTimestamp(item.selling_price_updated_at)),
       item.reorder_point ?? 0,
       item.is_asset_managed ? 'true' : 'false',
+      escapeCsvCell(formatCsvTimestamp(item.created_at)),
       escapeCsvCell(formatCsvTimestamp(item.updated_at))
     ].join(',')
   );

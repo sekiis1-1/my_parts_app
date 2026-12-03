@@ -94,6 +94,7 @@ func main() {
 		makerService,
 		poService,
 	)
+	csvHandler.SetDB(database.DB)
 
 	// 初回起動時の初期CSVファイル取込
 	if err := database.ImportInitialCSVFiles(csvHandler, "seed_csv"); err != nil {

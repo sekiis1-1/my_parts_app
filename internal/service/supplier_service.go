@@ -5,19 +5,26 @@ import (
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/repository"
 	"my_parts_app/internal/utils"
+	"strconv"
+	"strings"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // SupplierService は仕入先マスタのビジネスロジックを抽象化するインターフェースです
 type SupplierService interface {
 	UpsertSupplier(supplier *model.Supplier) error
 	GetAllSuppliers() ([]model.Supplier, error)
+	GenerateNextSupplierID() (string, error)
 
 	// Phase 4 追加メソッド
 	UpsertSupplierItem(si *model.SupplierItem) error
+	UpsertSupplierItemOnly(si *model.SupplierItem) error
 	GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error)
 	GetSupplierItemsByItemID(itemID string) ([]model.SupplierItem, error)
 	AddItemPrice(ip *model.ItemPrice) error
+	UpsertItemPriceFromCSV(ip *model.ItemPrice) error
 	GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error)
 
 	GetAllSupplierItems() ([]model.SupplierItem, error)
@@ -33,6 +40,17 @@ type supplierService struct {
 // NewSupplierService は新しい SupplierService を作成します
 func NewSupplierService(repo repository.SupplierRepository) SupplierService {
 	return &supplierService{repo: repo}
+}
+
+// WithTx はトランザクションをバインドしたサービスを返します
+func (s *supplierService) WithTx(tx *gorm.DB) SupplierService {
+	if tx == nil {
+		return s
+	}
+	if tc, ok := s.repo.(interface{ WithTx(*gorm.DB) repository.SupplierRepository }); ok {
+		return &supplierService{repo: tc.WithTx(tx)}
+	}
+	return s
 }
 
 // UpsertSupplier は仕入先マスタのレコードを挿入または更新します
@@ -95,6 +113,21 @@ func (s *supplierService) UpsertSupplierItem(si *model.SupplierItem) error {
 	return nil
 }
 
+// UpsertSupplierItemOnly は単価履歴を自動追加せずに仕入先取扱設定のみを登録・更新します（CSVインポート用）
+func (s *supplierService) UpsertSupplierItemOnly(si *model.SupplierItem) error {
+	utils.TrimStrings(&si.SupplierID, &si.ItemID, &si.SupplierItemNumber)
+	si.SupplierID = utils.NormalizeText(si.SupplierID)
+	si.ItemID = utils.NormalizeText(si.ItemID)
+
+	if si.SupplierID == "" || si.ItemID == "" {
+		return fmt.Errorf("仕入先IDおよび品目IDは必須です")
+	}
+	if si.LeadTimeDays < 0 || si.MinOrderQty < 0 || si.PackingUnitQty < 0 {
+		return fmt.Errorf("納入日数・最小発注数量・梱包単位数量は0以上で指定してください")
+	}
+	return s.repo.UpsertSupplierItem(si)
+}
+
 // 改定単価の追加登録
 func (s *supplierService) AddItemPrice(ip *model.ItemPrice) error {
 	utils.TrimStrings(&ip.SupplierID, &ip.ItemID)
@@ -114,6 +147,26 @@ func (s *supplierService) AddItemPrice(ip *model.ItemPrice) error {
 	ip.RevisionReason = utils.DefaultIfEmpty(ip.RevisionReason, "最新仕入価格")
 
 	return s.repo.AddItemPrice(nil, ip)
+}
+
+// UpsertItemPriceFromCSV はCSVインポート用に単価履歴を登録・更新します
+func (s *supplierService) UpsertItemPriceFromCSV(ip *model.ItemPrice) error {
+	utils.TrimStrings(&ip.SupplierID, &ip.ItemID, &ip.RevisionReason)
+	ip.SupplierID = utils.NormalizeText(ip.SupplierID)
+	ip.ItemID = utils.NormalizeText(ip.ItemID)
+
+	if ip.SupplierID == "" || ip.ItemID == "" {
+		return fmt.Errorf("仕入先IDおよび品目IDは必須です")
+	}
+	if ip.PurchasePrice < 0 {
+		return fmt.Errorf("仕入単価は0以上を指定してください")
+	}
+	if ip.StartDate.IsZero() {
+		return fmt.Errorf("適用開始日は必須です")
+	}
+
+	ip.RevisionReason = utils.DefaultIfEmpty(ip.RevisionReason, "最新仕入価格")
+	return s.repo.UpsertItemPriceFromCSV(ip)
 }
 
 func (s *supplierService) GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error) {
@@ -145,28 +198,65 @@ func (s *supplierService) GetAllItemPrices() ([]model.ItemPrice, error) {
 	return s.repo.GetAllItemPrices()
 }
 
+func (s *supplierService) GenerateNextSupplierID() (string, error) {
+	suppliers, err := s.repo.GetAllSuppliers()
+	if err != nil {
+		return "", err
+	}
+	return nextSupplierIDFromList(suppliers), nil
+}
+
+func nextSupplierIDFromList(suppliers []model.Supplier) string {
+	maxSeq := 0
+	for _, sup := range suppliers {
+		if strings.HasPrefix(sup.SupplierID, "SUP-") {
+			suffix := strings.TrimPrefix(sup.SupplierID, "SUP-")
+			if seq, convErr := strconv.Atoi(suffix); convErr == nil && seq > maxSeq {
+				maxSeq = seq
+			}
+		}
+	}
+	return fmt.Sprintf("SUP-%03d", maxSeq+1)
+}
+
 func (s *supplierService) ValidateAndGetSupplierID(supplierName string) (string, error) {
-	// 1. 全仕入先から名称一致を検証
-	cleaned := utils.NormalizeCompanyName(supplierName)
-	if cleaned == "" {
+	// 1. 前後空白除去（空の場合はデフォルト仕入先IDを返却）
+	utils.TrimStrings(&supplierName)
+	if supplierName == "" {
 		return "SUP-001", nil
 	}
-
-	targetNormalized := utils.NormalizeCompanyName(cleaned)
 
 	suppliers, err := s.repo.GetAllSuppliers()
 	if err != nil {
 		return "", err
 	}
 
+	// 2. 既存の supplier_id との一致を確認（ID指定CSVへの対応）
+	normalizedID := utils.NormalizeText(supplierName)
 	for _, sup := range suppliers {
-		if utils.NormalizeCompanyName(sup.SupplierName) == targetNormalized {
+		if strings.EqualFold(utils.NormalizeText(sup.SupplierID), normalizedID) {
 			return sup.SupplierID, nil
 		}
 	}
 
-	nextID := fmt.Sprintf("SUP-%03d", len(suppliers)+1)
+	// 3. 表示用の記号・空白のみ正規化（法人格や大文字・小文字は維持）
+	cleaned := utils.NormalizeSymbols(supplierName)
+	if cleaned == "" {
+		return "SUP-001", nil
+	}
 
+	// 4. 名称一致を検証（比較用キーは法人格除去・小文字化）
+	targetNormalized := utils.NormalizeCompanyName(cleaned)
+	if targetNormalized != "" {
+		for _, sup := range suppliers {
+			if utils.NormalizeCompanyName(sup.SupplierName) == targetNormalized {
+				return sup.SupplierID, nil
+			}
+		}
+	}
+
+	// 5. 一致しない場合：最大連番+1で採番し、新規仕入先として登録
+	nextID := nextSupplierIDFromList(suppliers)
 	newSup := model.Supplier{
 		SupplierID:   nextID,
 		SupplierName: cleaned,

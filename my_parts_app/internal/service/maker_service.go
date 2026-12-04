@@ -5,6 +5,10 @@ import (
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/repository"
 	"my_parts_app/internal/utils"
+	"strconv"
+	"strings"
+
+	"gorm.io/gorm"
 )
 
 type MakerService interface {
@@ -20,6 +24,17 @@ type makerService struct {
 
 func NewMakerService(repo repository.MakerRepository) MakerService {
 	return &makerService{repo: repo}
+}
+
+// WithTx はトランザクションをバインドしたサービスを返します
+func (s *makerService) WithTx(tx *gorm.DB) MakerService {
+	if tx == nil {
+		return s
+	}
+	if tc, ok := s.repo.(interface{ WithTx(*gorm.DB) repository.MakerRepository }); ok {
+		return &makerService{repo: tc.WithTx(tx)}
+	}
+	return s
 }
 
 func (s *makerService) UpsertMaker(maker *model.Maker) error {
@@ -44,8 +59,11 @@ func (s *makerService) UpsertMaker(maker *model.Maker) error {
 		maker.MakerID = utils.NormalizeText(maker.MakerID)
 	}
 	existingMakers, err := s.repo.GetAllMakers()
-	if err == nil {
-		targetNorm := utils.NormalizeCompanyName(maker.MakerName)
+	if err != nil {
+		return fmt.Errorf("メーカー重複確認エラー: %w", err)
+	}
+	targetNorm := utils.NormalizeCompanyName(maker.MakerName)
+	if targetNorm != "" {
 		for _, existing := range existingMakers {
 			if existing.MakerID != maker.MakerID && utils.NormalizeCompanyName(existing.MakerName) == targetNorm {
 				// 既存メーカーと重複している場合は既存レコードとして扱う
@@ -67,17 +85,27 @@ func (s *makerService) GenerateNextMakerID() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("MAK-%03d", len(makers)+1), nil
+	maxSeq := 0
+	for _, m := range makers {
+		if strings.HasPrefix(m.MakerID, "MKR-") {
+			suffix := strings.TrimPrefix(m.MakerID, "MKR-")
+			if seq, convErr := strconv.Atoi(suffix); convErr == nil && seq > maxSeq {
+				maxSeq = seq
+			}
+		}
+	}
+	return fmt.Sprintf("MKR-%03d", maxSeq+1), nil
 }
 
 func (s *makerService) ValidateAndGetMakerName(rawName string) (string, error) {
-	// 1. 全角スペース変換・前後空白の除去
-	cleaned := utils.NormalizeCompanyName(rawName)
+	// 1. 前後空白除去と記号正規化（表示用の大文字・小文字・法人格は維持）
+	utils.TrimStrings(&rawName)
+	cleaned := utils.NormalizeSymbols(rawName)
 	if cleaned == "" {
 		return "", nil
 	}
 
-	// 2. 名称一致を検証
+	// 2. 名称一致を検証（比較用キーは法人格除去・小文字化）
 	targetNormalized := utils.NormalizeCompanyName(cleaned)
 
 	makers, err := s.repo.GetAllMakers()
@@ -85,10 +113,12 @@ func (s *makerService) ValidateAndGetMakerName(rawName string) (string, error) {
 		return "", err
 	}
 
-	// 3. 一致するメーカーが存在する場合は、マスタ上の正式な maker_name を返却 (法人名の正規化は必要)
-	for _, m := range makers {
-		if utils.NormalizeCompanyName(m.MakerName) == targetNormalized {
-			return m.MakerName, nil
+	// 3. 一致するメーカーが存在する場合は、マスタ上の正式な maker_name を返却
+	if targetNormalized != "" {
+		for _, m := range makers {
+			if utils.NormalizeCompanyName(m.MakerName) == targetNormalized {
+				return m.MakerName, nil
+			}
 		}
 	}
 

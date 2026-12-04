@@ -70,21 +70,6 @@ const {
   handleRegisterItem
 } = useItems();
 
-// 日付フォーマットヘルパー（CSV出力用）
-const formatDate = (dateStr) => {
-  if (!dateStr) return '-';
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return '-';
-  return d.toLocaleDateString('ja-JP');
-};
-
-const formatDateTime = (dateStr) => {
-  if (!dateStr) return '-';
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return '-';
-  return d.toLocaleString('ja-JP');
-};
-
 // CSV値エスケープ用ヘルパー
 const escapeCsvCell = (val) => {
   if (val === null || val === undefined) return '""';
@@ -129,6 +114,7 @@ const exportCurrentListToCSV = () => {
     'selling_price_updated_at',
     'reorder_point',
     'is_asset_managed',
+    'created_at',
     'updated_at'
   ];
 
@@ -136,7 +122,7 @@ const exportCurrentListToCSV = () => {
     [
       escapeCsvCell(item.item_id || ''),
       escapeCsvCell(item.small_category_id || ''),
-      escapeCsvCell(item.item_type || 'パーツ'),
+      escapeCsvCell(item.item_type || 'PARTS'),
       escapeCsvCell(item.maker || ''),
       escapeCsvCell(item.item_name || ''),
       escapeCsvCell(item.item_number || ''),
@@ -146,6 +132,7 @@ const exportCurrentListToCSV = () => {
       escapeCsvCell(formatCsvTimestamp(item.selling_price_updated_at)),
       item.reorder_point ?? 0,
       item.is_asset_managed ? 'true' : 'false',
+      escapeCsvCell(formatCsvTimestamp(item.created_at)),
       escapeCsvCell(formatCsvTimestamp(item.updated_at))
     ].join(',')
   );

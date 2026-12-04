@@ -29,7 +29,12 @@
             <td>{{ item.unit || '個' }}</td>
             <td>¥{{ (item.selling_price || 0).toLocaleString() }}</td>
             <td>{{ formatDate(item.selling_price_updated_at) }}</td>
-            <td v-html="formatDateTimeMultiline(item.updated_at)"></td>
+            <td>
+              <template v-if="formatTime(item.updated_at)">
+                {{ formatDate(item.updated_at) }}<br>{{ formatTime(item.updated_at) }}
+              </template>
+              <template v-else>-</template>
+            </td>
             <td>
               <button @click="$emit('open-detail', item)" class="btn-sm btn-info">
                 👁 詳細
@@ -60,14 +65,11 @@ const formatDate = (dateStr) => {
   return d.toLocaleDateString('ja-JP');
 };
 
-// 年月日と時間の間で改行するフォーマット関数
-const formatDateTimeMultiline = (dateStr) => {
-  if (!dateStr) return '-';
+const formatTime = (dateStr) => {
+  if (!dateStr) return '';
   const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return '-';
-  const datePart = d.toLocaleDateString('ja-JP');
-  const timePart = d.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  return `${datePart}<br>${timePart}`;
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 };
 </script>
 

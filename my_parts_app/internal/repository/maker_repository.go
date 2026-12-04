@@ -22,6 +22,14 @@ func NewMakerRepository(db *gorm.DB) MakerRepository {
 	return &makerRepository{db: db}
 }
 
+// WithTx は指定されたトランザクションをバインドしたリポジトリを返します
+func (r *makerRepository) WithTx(tx *gorm.DB) MakerRepository {
+	if tx == nil {
+		return r
+	}
+	return &makerRepository{db: tx}
+}
+
 func (r *makerRepository) UpsertMaker(m *model.Maker) error {
 	return r.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "maker_id"}},

@@ -98,7 +98,7 @@ func NormalizeSymbols(symbol string) string {
 func TrimStrings(targets ...*string) {
 	for _, s := range targets {
 		if s != nil {
-			*s = strings.Trim(*s, " \t\n\r ")
+			*s = strings.Trim(*s, " \t\n\r\u3000")
 		}
 	}
 }
@@ -222,6 +222,9 @@ func ParseFlexibleDate(rawDate string) (time.Time, error) {
 	}
 	for _, f := range formats {
 		if t, err := time.Parse(f, rawDate); err == nil {
+			if t.Year() <= 0 {
+				return time.Time{}, fmt.Errorf("無効な年が指定されました: %s", rawDate)
+			}
 			return t, nil
 		}
 	}

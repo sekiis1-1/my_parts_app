@@ -30,11 +30,11 @@
       :form="supplierForm"
       :suppliers="suppliers"
       :items="items"
-      v-model:showEmployeeDropdown="showEmployeeDropdown"
+      v-model:showEmployeeDropdown="showSupplierEmployeeDropdown"
       v-model:showSupplierDropdown="showSupplierDropdown"
-      v-model:employeeSearchQuery="employeeSearchQuery"
+      v-model:employeeSearchQuery="supplierEmployeeSearchQuery"
       v-model:supplierSearchQuery="supplierSearchQuery"
-      :filteredEmployees="filteredEmployees"
+      :filteredEmployees="filteredSupplierEmployees"
       :filteredSuppliers="filteredSuppliers"
       :isSubmitting="isSubmitting"
       :getFilteredEmployees="getFilteredEmployees"
@@ -46,6 +46,9 @@
       :calcAmount="calcAllSupplierAmount"
       :calcShipping="calcAllSupplierShipping"
       @submit="submitSupplierOrder"
+      @employeeSearchInput="(val) => onEmployeeSearchInput('supplierForm', val)"
+      @supplierSearchInput="onSupplierSearchInput"
+      @siteEmployeeSearchInput="onSiteEmployeeSearchInput"
       @selectEmployee="selectEmployee"
       @selectSiteEmployee="selectSiteEmployee"
       @selectSupplier="selectSupplier"
@@ -66,9 +69,11 @@
       :form="siteForm"
       :suppliers="suppliers"
       :items="items"
-      v-model:showEmployeeDropdown="showEmployeeDropdown"
-      v-model:employeeSearchQuery="employeeSearchQuery"
-      :filteredEmployees="filteredEmployees"
+      v-model:showEmployeeDropdown="showSiteEmployeeDropdown"
+      v-model:employeeSearchQuery="siteEmployeeSearchQuery"
+      v-model:similarSearchQuery="siteSimilarSearchQuery"
+      v-model:showSimilarDropdown="showSiteSimilarDropdown"
+      :filteredEmployees="filteredSiteEmployees"
       :isSubmitting="isSubmitting"
       :getFilteredEmployees="getFilteredEmployees"
       :getFilteredMakers="getFilteredMakers"
@@ -79,6 +84,8 @@
       :calcAmount="calcTotalAmount"
       :calcShipping="calcTotalShipping"
       @submit="submitSiteBulkOrder"
+      @employeeSearchInput="(val) => onEmployeeSearchInput('siteForm', val)"
+      @assignedEmployeeInput="onSiteFormAssignedEmployeeInput"
       @selectEmployee="selectEmployee"
       @selectAssignedEmployee="selectAssignedEmployeeForSiteForm"
       @supplierChange="onSiteFormSupplierChange"
@@ -97,6 +104,10 @@
       :expandedOrderId="expandedOrderId"
       :currentOrderDetails="currentOrderDetails"
       :loadingDetails="loadingDetails"
+      :editingOrderId="editingOrderId"
+      :editOrderForm="editOrderForm"
+      :items="items"
+      :isSubmitting="isSubmitting"
       :getStatusText="getStatusText"
       :getStatusClass="getStatusClass"
       :formatDate="formatDate"
@@ -104,12 +115,19 @@
       :getEmployeeNameById="getEmployeeNameById"
       @toggleDetails="toggleOrderDetails"
       @receiveItem="receiveItem"
+      @cancelOrder="cancelOrder"
+      @startEditOrder="startEditOrder"
+      @cancelEditOrder="cancelEditOrder"
+      @addEditSiteItem="addEditSiteItem"
+      @removeEditSiteItem="removeEditSiteItem"
+      @editItemSelect="onEditItemSelect"
+      @saveEditedOrder="saveEditedOrder"
     />
   </div>
 </template>
 
 <script setup>
-import { onMounted } from 'vue';
+import { onMounted, onUnmounted } from 'vue';
 import { usePurchase } from '@/composables/usePurchase.js';
 import SupplierOrderForm from './SupplierOrderForm.vue';
 import SiteBulkOrderForm from './SiteBulkOrderForm.vue';
@@ -120,21 +138,32 @@ const {
   suppliers,
   orderHistory,
   isSubmitting,
-  employeeSearchQuery,
-  showEmployeeDropdown,
+  supplierEmployeeSearchQuery,
+  showSupplierEmployeeDropdown,
+  siteEmployeeSearchQuery,
+  showSiteEmployeeDropdown,
   supplierSearchQuery,
   showSupplierDropdown,
+  siteSimilarSearchQuery,
+  showSiteSimilarDropdown,
   expandedOrderId,
   currentOrderDetails,
   loadingDetails,
+  editingOrderId,
+  editOrderForm,
   supplierForm,
   siteForm,
   loadMasterData,
   fetchOrderHistory,
   switchHistoryTab,
-  filteredEmployees,
+  filteredSupplierEmployees,
+  filteredSiteEmployees,
   getFilteredEmployees,
   filteredSuppliers,
+  onEmployeeSearchInput,
+  onSupplierSearchInput,
+  onSiteEmployeeSearchInput,
+  onSiteFormAssignedEmployeeInput,
   selectEmployee,
   selectSiteEmployee,
   selectAssignedEmployeeForSiteForm,
@@ -161,6 +190,13 @@ const {
   submitSupplierOrder,
   submitSiteBulkOrder,
   toggleOrderDetails,
+  cancelOrder,
+  startEditOrder,
+  cancelEditOrder,
+  addEditSiteItem,
+  removeEditSiteItem,
+  onEditItemSelect,
+  saveEditedOrder,
   receiveItem,
   getStatusText,
   getStatusClass,
@@ -173,17 +209,27 @@ const {
   getEmployeeNameById
 } = usePurchase();
 
+const closeAllDropdowns = () => {
+  showSupplierEmployeeDropdown.value = false;
+  showSiteEmployeeDropdown.value = false;
+  showSupplierDropdown.value = false;
+  showSiteSimilarDropdown.value = false;
+  siteForm.show_assigned_dropdown = false;
+  supplierForm.sites.forEach((s) => {
+    s.show_dropdown = false;
+    s.show_similar_dropdown = false;
+  });
+};
+
 onMounted(async () => {
+  window.addEventListener('click', closeAllDropdowns);
   await loadMasterData();
   await fetchOrderHistory();
-  window.addEventListener('click', () => {
-    showEmployeeDropdown.value = false;
-    showSupplierDropdown.value = false;
-    siteForm.show_assigned_dropdown = false;
-    supplierForm.sites.forEach(s => s.show_dropdown = false);
-  });
 });
 
+onUnmounted(() => {
+  window.removeEventListener('click', closeAllDropdowns);
+});
 </script>
 
 <style scoped>

@@ -49,10 +49,21 @@ func (h *CategoryHandler) HandleSubCategories(w http.ResponseWriter, r *http.Req
 	switch r.Method {
 	case http.MethodGet:
 		categoryID := r.URL.Query().Get("category_id")
-		list, err := h.service.GetSubCategoriesByCategoryID(categoryID)
+		var (
+			list []model.SubCategory
+			err  error
+		)
+		if categoryID == "" {
+			list, err = h.service.GetAllSubCategories()
+		} else {
+			list, err = h.service.GetSubCategoriesByCategoryID(categoryID)
+		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
+		}
+		if list == nil {
+			list = []model.SubCategory{}
 		}
 		json.NewEncoder(w).Encode(list)
 	case http.MethodPost:
@@ -78,10 +89,21 @@ func (h *CategoryHandler) HandleSmallCategories(w http.ResponseWriter, r *http.R
 	switch r.Method {
 	case http.MethodGet:
 		subCategoryID := r.URL.Query().Get("sub_category_id")
-		list, err := h.service.GetSmallCategoriesBySubCategoryID(subCategoryID)
+		var (
+			list []model.SmallCategory
+			err  error
+		)
+		if subCategoryID == "" {
+			list, err = h.service.GetAllSmallCategories()
+		} else {
+			list, err = h.service.GetSmallCategoriesBySubCategoryID(subCategoryID)
+		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
+		}
+		if list == nil {
+			list = []model.SmallCategory{}
 		}
 		json.NewEncoder(w).Encode(list)
 	case http.MethodPost:

@@ -29,6 +29,9 @@ func (r *stubSupplierRepo) GetAllSuppliers() ([]model.Supplier, error) {
 }
 
 func (r *stubSupplierRepo) UpsertSupplierItem(si *model.SupplierItem) error { return nil }
+func (r *stubSupplierRepo) EnsureSupplierItem(tx *gorm.DB, supplierID, itemID string) error {
+	return nil
+}
 func (r *stubSupplierRepo) GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error) {
 	return nil, nil
 }

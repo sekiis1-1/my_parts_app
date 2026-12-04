@@ -16,7 +16,7 @@
             <input
               type="text"
               :value="employeeSearchQuery"
-              @input="(e) => { $emit('update:employeeSearchQuery', e.target.value); $emit('update:showEmployeeDropdown', true); }"
+              @input="(e) => $emit('employeeSearchInput', e.target.value)"
               @focus="$emit('update:showEmployeeDropdown', true)"
               placeholder="クリックして選択/検索..."
               class="input-search"
@@ -46,9 +46,9 @@
           <div class="searchable-select-box" @click.stop>
             <input
               type="text"
-              v-model="form.assigned_employee_query"
+              :value="form.assigned_employee_query"
               @focus="form.show_assigned_dropdown = true"
-              @input="form.show_assigned_dropdown = true"
+              @input="(e) => $emit('assignedEmployeeInput', e.target.value)"
               placeholder="クリックして選択/検索..."
               class="input-search"
               autocomplete="off"
@@ -85,9 +85,9 @@
         <div class="similar-search-box mb-10" @click.stop>
           <input
             type="text"
-            v-model="similarSearchQuery"
-            @focus="showSimilarDropdown = true"
-            @input="showSimilarDropdown = true"
+            :value="similarSearchQuery"
+            @focus="$emit('update:showSimilarDropdown', true)"
+            @input="(e) => { $emit('update:similarSearchQuery', e.target.value); $emit('update:showSimilarDropdown', true); }"
             placeholder="🔍 品名・型式・メーカーで類似検索して明細行を追加..."
             class="input-search"
             autocomplete="off"
@@ -99,7 +99,7 @@
             <li
               v-for="matched in getFilteredSimilarItems(similarSearchQuery)"
               :key="matched.item_id"
-              @click.stop="$emit('addSimilarItem', matched); similarSearchQuery = ''; showSimilarDropdown = false;"
+              @click.stop="$emit('addSimilarItem', matched)"
               class="dropdown-item"
             >
               <strong>{{ matched.item_name }}</strong>
@@ -115,7 +115,7 @@
               <th style="width: 18%;">品名 *</th>
               <th style="width: 18%;">型式 / メーカー品番 *</th>
               <th style="width: 7%;">数量 *</th>
-              <th style="width: 10%;">単価 (円)</th>
+              <th style="width: 10%;">単価 (円) *</th>
               <th style="width: 7%;">送料 (円)</th>
               <th style="width: 6%;">明細備考</th>
               <th style="width: 4%;">操作</th>
@@ -134,6 +134,12 @@
                 <select v-model="item.selected_maker" @change="$emit('makerChange', item)" :disabled="!item.supplier_id" required>
                   <option value="">メーカー選択</option>
                   <option value="__NEW__" class="option-new">+ 新規メーカー入力</option>
+                  <option
+                    v-if="item.selected_maker && item.selected_maker !== '__NEW__' && !getFilteredMakers(item.supplier_id).includes(item.selected_maker)"
+                    :value="item.selected_maker"
+                  >
+                    {{ item.selected_maker }}
+                  </option>
                   <option v-for="m in getFilteredMakers(item.supplier_id)" :key="m" :value="m">{{ m }}</option>
                 </select>
                 <input v-if="item.selected_maker === '__NEW__'" type="text" v-model="item.custom_maker" placeholder="メーカー名" class="mt-4" v-focus="item.selected_maker === '__NEW__'" required />
@@ -143,6 +149,12 @@
                 <select v-if="item.selected_maker !== '__NEW__'" v-model="item.selected_item_name" @change="$emit('itemNameChange', item.supplier_id, item)" :disabled="!item.selected_maker" required>
                   <option value="">品名選択</option>
                   <option value="__NEW__" class="option-new">+ 新規品名入力</option>
+                  <option
+                    v-if="item.selected_item_name && item.selected_item_name !== '__NEW__' && !getFilteredItemNames(item.supplier_id, item.selected_maker).includes(item.selected_item_name)"
+                    :value="item.selected_item_name"
+                  >
+                    {{ item.selected_item_name }}
+                  </option>
                   <option v-for="name in getFilteredItemNames(item.supplier_id, item.selected_maker)" :key="name" :value="name">{{ name }}</option>
                 </select>
                 <input v-if="item.selected_maker === '__NEW__' || item.selected_item_name === '__NEW__'" type="text" v-model="item.custom_item_name" placeholder="品名" class="mt-4" v-focus="item.selected_maker !== '__NEW__' && item.selected_item_name === '__NEW__'" required />
@@ -152,6 +164,12 @@
                 <select v-if="item.selected_maker !== '__NEW__' && item.selected_item_name !== '__NEW__'" v-model="item.item_id" @change="$emit('itemNumberChange', item.supplier_id, item)" :disabled="!item.selected_item_name" required>
                   <option value="">型式/品番選択</option>
                   <option value="__NEW__" class="option-new">+ 新規型式入力</option>
+                  <option
+                    v-if="item.item_id && item.item_id !== '__NEW__' && !getFilteredItemNumbers(item.supplier_id, item.selected_maker, item.selected_item_name).some(itm => String(itm.item_id) === String(item.item_id))"
+                    :value="item.item_id"
+                  >
+                    {{ items.find(i => String(i.item_id) === String(item.item_id))?.item_number || item.item_id }}
+                  </option>
                   <option v-for="itm in getFilteredItemNumbers(item.supplier_id, item.selected_maker, item.selected_item_name)" :key="itm.item_id" :value="itm.item_id">
                     {{ itm.item_number || '（型式指定なし）' }}
                   </option>
@@ -161,10 +179,10 @@
 
               <td><input type="number" min="1" v-model.number="item.quantity" required /></td>
               <td>
-                <input type="number" min="0" v-model.number="item.unit_price" />
+                <input type="number" min="0" step="any" v-model.number="item.unit_price" />
                 <div v-if="isPriceChanged(item.supplier_id, item)" class="price-notice">改定登録対象</div>
               </td>
-              <td><input type="number" min="0" v-model.number="item.shipping_fee" /></td>
+              <td><input type="number" min="0" step="any" v-model.number="item.shipping_fee" /></td>
               <td>
                 <textarea
                   v-model="item.item_notes"
@@ -200,16 +218,16 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
 import { vFocus } from '@/composables/useFocus.js';
 import { vAutoResize } from '@/composables/useAutoResize.js';
-const similarSearchQuery = ref('');
-const showSimilarDropdown = ref(false);
 defineProps({
   form: { type: Object, required: true },
   suppliers: { type: Array, default: () => [] },
+  items: { type: Array, default: () => [] },
   employeeSearchQuery: { type: String, default: '' },
   showEmployeeDropdown: { type: Boolean, default: false },
+  similarSearchQuery: { type: String, default: '' },
+  showSimilarDropdown: { type: Boolean, default: false },
   filteredEmployees: { type: Array, default: () => [] },
   isSubmitting: { type: Boolean, default: false },
   getFilteredEmployees: { type: Function, required: true },
@@ -225,6 +243,10 @@ defineProps({
 defineEmits([
   'update:showEmployeeDropdown',
   'update:employeeSearchQuery',
+  'update:similarSearchQuery',
+  'update:showSimilarDropdown',
+  'employeeSearchInput',
+  'assignedEmployeeInput',
   'submit',
   'selectEmployee',
   'selectAssignedEmployee',

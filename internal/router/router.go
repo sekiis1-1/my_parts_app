@@ -75,6 +75,8 @@ func NewRouter(h Handlers, frontendFS fs.FS) *http.ServeMux {
 			}
 		})
 		mux.HandleFunc("/api/purchase-orders/bulk", h.PurchaseOrder.CreateBulkOrders)
+		mux.HandleFunc("/api/purchase-orders/integrated", h.PurchaseOrder.CreateIntegratedOrder)
+		mux.HandleFunc("/api/purchase-orders/bulk-integrated", h.PurchaseOrder.CreateIntegratedBulkOrders)
 		mux.HandleFunc("/api/purchase-orders/", h.PurchaseOrder.HandleOrderByID)
 	}
 

@@ -71,3 +71,51 @@ type BulkCreatePurchaseItemInput struct {
 	ShippingFee float64 `json:"shipping_fee"` // 送料
 	ItemNotes   string  `json:"item_notes"`   // 備考
 }
+
+// InlineNewItemInput は発注と同時に新規品目（および新規メーカー）を登録する際の入力です
+type InlineNewItemInput struct {
+	Maker      string `json:"maker"`
+	IsNewMaker bool   `json:"is_new_maker"`
+	ItemName   string `json:"item_name"`
+	ItemNumber string `json:"item_number"`
+	Unit       string `json:"unit"`
+}
+
+// IntegratedOrderItemInput は新規品目登録を含む統合発注登録用の明細入力です
+type IntegratedOrderItemInput struct {
+	SupplierID      string              `json:"supplier_id"`
+	NewSupplierName string              `json:"new_supplier_name"`
+	ItemID          string              `json:"item_id"`
+	NewItem         *InlineNewItemInput `json:"new_item,omitempty"`
+	Quantity        int                 `json:"quantity"`
+	UnitPrice       float64             `json:"unit_price"`
+	ShippingFee     float64             `json:"shipping_fee"`
+	ItemNotes       string              `json:"item_notes"`
+}
+
+// IntegratedOrderSiteInput は仕入先起点統合発注の現場グループ入力です
+type IntegratedOrderSiteInput struct {
+	SiteName           string                     `json:"site_name"`
+	AssignedEmployeeID string                     `json:"assigned_employee_id"`
+	Items              []IntegratedOrderItemInput `json:"items"`
+}
+
+// IntegratedCreatePurchaseOrderInput は仕入先起点の統合発注登録リクエストです
+type IntegratedCreatePurchaseOrderInput struct {
+	OrderDate       string                     `json:"order_date"`
+	SupplierID      string                     `json:"supplier_id"`
+	NewSupplierName string                     `json:"new_supplier_name"`
+	EmployeeID      string                     `json:"employee_id"`
+	Notes           string                     `json:"notes"`
+	Sites           []IntegratedOrderSiteInput `json:"sites"`
+}
+
+// IntegratedBulkCreatePurchaseOrderInput は現場起点一括の統合発注登録リクエストです
+type IntegratedBulkCreatePurchaseOrderInput struct {
+	OrderDate          string                     `json:"order_date"`
+	EmployeeID         string                     `json:"employee_id"`
+	SiteName           string                     `json:"site_name"`
+	AssignedEmployeeID string                     `json:"assigned_employee_id"`
+	Notes              string                     `json:"notes"`
+	Items              []IntegratedOrderItemInput `json:"items"`
+}

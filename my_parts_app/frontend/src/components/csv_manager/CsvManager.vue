@@ -6,10 +6,12 @@ import CsvImportCard from './CsvImportCard.vue';
 const {
   targetType,
   selectedFile,
-  fileInputRef,
+  importCardRef,
   importResultMessage,
   importResultType,
   isUploading,
+  isExporting,
+  exportErrorMessage,
   showLoadingIndicator,
   elapsedSeconds,
   isExportExpanded,
@@ -26,13 +28,15 @@ const {
 
     <CsvExportCard
       :is-expanded="isExportExpanded"
+      :is-exporting="isExporting"
+      :export-error-message="exportErrorMessage"
       @toggle="toggleExportExpanded"
       @export="downloadCsv"
     />
 
     <CsvImportCard
+      ref="importCardRef"
       v-model:target-type="targetType"
-      v-model:file-input-ref="fileInputRef"
       :selected-file="selectedFile"
       :is-uploading="isUploading"
       :show-loading-indicator="showLoadingIndicator"

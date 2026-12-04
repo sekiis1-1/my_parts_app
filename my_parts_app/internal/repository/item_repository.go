@@ -15,6 +15,7 @@ type ItemRepository interface {
 	GetItemByID(id string) (*model.Item, error)
 	GetItemByItemNumber(itemNumber string) (*model.Item, error)
 	GetCountByPrefix(prefix string) (int, error)
+	GetItemIDsByPrefix(prefix string) ([]string, error)
 }
 
 type itemRepository struct {
@@ -25,7 +26,19 @@ func NewItemRepository(db *gorm.DB) ItemRepository {
 	return &itemRepository{db: db}
 }
 
+// WithTx は指定されたトランザクションをバインドしたリポジトリを返します
+func (r *itemRepository) WithTx(tx *gorm.DB) ItemRepository {
+	if tx == nil {
+		return r
+	}
+	return &itemRepository{db: tx}
+}
+
 func (r *itemRepository) UpsertItem(item *model.Item) error {
+	updatedAt := item.UpdatedAt
+	if updatedAt.IsZero() {
+		updatedAt = time.Now()
+	}
 	return r.db.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "item_id"}},
 		DoUpdates: clause.Assignments(map[string]interface{}{
@@ -40,7 +53,7 @@ func (r *itemRepository) UpsertItem(item *model.Item) error {
 			"selling_price_updated_at": item.SellingPriceUpdatedAt,
 			"reorder_point":            item.ReorderPoint,
 			"is_asset_managed":         item.IsAssetManaged,
-			"updated_at":               time.Now(),
+			"updated_at":               updatedAt,
 		}),
 	}).Create(item).Error
 }
@@ -90,4 +103,10 @@ func (r *itemRepository) GetCountByPrefix(prefix string) (int, error) {
 	var count int64
 	err := r.db.Model(&model.Item{}).Where("item_id LIKE ?", prefix+"%").Count(&count).Error
 	return int(count), err
+}
+
+func (r *itemRepository) GetItemIDsByPrefix(prefix string) ([]string, error) {
+	var ids []string
+	err := r.db.Model(&model.Item{}).Where("item_id LIKE ?", prefix+"%").Pluck("item_id", &ids).Error
+	return ids, err
 }

@@ -9,13 +9,14 @@
 
     <form v-if="showForm" @submit.prevent="handleRegister" class="form-container">
       <!-- 既存品目をベースにする検索・予測変換エリア -->
-      <div class="autocomplete-box">
+      <div ref="autocompleteBoxRef" class="autocomplete-box">
         <label class="autocomplete-label">
           🔍 既存品目をベースにしてコピー作成 (オプション):
           <input
             type="text"
             v-model="baseSearchQuery"
             @input="onBaseSearchInput"
+            @focus="onBaseSearchInput"
             placeholder="品名や型式を入力して過去の品目を候補表示..."
             class="input-text"
             autocomplete="off"
@@ -70,7 +71,7 @@
 
       <!-- 自動採番プレビュー -->
       <div class="form-row preview-row">
-        <span>採番予定品目ID: <strong>{{ nextItemID || '小分類を選択してください' }}</strong></span>
+        <span>採番予定品目ID: <strong>{{ nextItemId || '小分類を選択してください' }}</strong></span>
       </div>
 
       <!-- 基本情報入力 -->
@@ -83,8 +84,7 @@
         <label>
           品目タイプ:
           <select v-model="form.item_type" required>
-            <option value="パーツ">パーツ</option>
-            <option value="サービス">サービス</option>
+            <option v-for="t in availableItemTypes" :key="t" :value="t">{{ t }}</option>
           </select>
         </label>
 
@@ -92,7 +92,7 @@
           メーカー:
           <select v-model="form.maker" required>
             <option value="">選択してください</option>
-            <option v-for="m in makers" :key="m.maker_id" :value="m.maker_name">
+            <option v-for="m in availableMakers" :key="m.maker_id" :value="m.maker_name">
               {{ m.maker_name }}
             </option>
             <option value="__NEW__" class="option-new">+ 新規メーカーを登録する</option>
@@ -117,9 +117,7 @@
         <label>
           単位:
           <select v-model="form.unit" required>
-            <option value="個">個</option>
-            <option value="ケース">ケース</option>
-            <option value="式">式</option>
+            <option v-for="u in availableUnits" :key="u" :value="u">{{ u }}</option>
           </select>
         </label>
 
@@ -158,21 +156,26 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { fetchSubCategories, fetchSmallCategories } from '@/api.js';
+import { normalizeForSearch } from '@/composables/useItems.js';
 
 const props = defineProps({
   showForm: { type: Boolean, required: true },
   items: { type: Array, default: () => [] },
   categories: { type: Array, default: () => [] },
   makers: { type: Array, default: () => [] },
-  nextItemID: { type: String, default: '' }
+  nextItemId: { type: String, default: '' }
 });
 
 const emit = defineEmits(['toggle', 'register', 'fetch-next-id']);
 
+const DEFAULT_ITEM_TYPES = ['PARTS', 'SERVICE'];
+const DEFAULT_UNITS = ['個', 'ケース', '式'];
+
 const form = ref({
   small_category_id: '',
-  item_type: 'パーツ',
+  item_type: 'PARTS',
   maker: '',
   item_name: '',
   item_number: '',
@@ -185,6 +188,7 @@ const form = ref({
 
 const customMakerName = ref('');
 const duplicateErrorMsg = ref('');
+const autocompleteBoxRef = ref(null);
 
 // 分類連動用ステート
 const selectedCategory = ref('');
@@ -197,27 +201,64 @@ const baseSearchQuery = ref('');
 const showSuggestions = ref(false);
 const filteredSuggestions = ref([]);
 
-// 全角英数を半角に変換し、小文字化・前後の空白削除を行う正規化関数
-const normalizeText = (str) => {
-  if (!str) return '';
-  return str
-    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
-    .toLowerCase()
-    .trim();
+// 既存コピー元が非標準のマスタ値を持っていても選択が消えないよう選択肢を補完
+const availableMakers = computed(() => {
+  if (!form.value.maker || form.value.maker === '__NEW__') {
+    return props.makers;
+  }
+  const exists = props.makers.some((m) => m.maker_name === form.value.maker);
+  if (exists) return props.makers;
+  return [{ maker_id: '__EXISTING__', maker_name: form.value.maker }, ...props.makers];
+});
+
+const availableItemTypes = computed(() => {
+  if (form.value.item_type && !DEFAULT_ITEM_TYPES.includes(form.value.item_type)) {
+    return [form.value.item_type, ...DEFAULT_ITEM_TYPES];
+  }
+  return DEFAULT_ITEM_TYPES;
+});
+
+const availableUnits = computed(() => {
+  if (form.value.unit && !DEFAULT_UNITS.includes(form.value.unit)) {
+    return [form.value.unit, ...DEFAULT_UNITS];
+  }
+  return DEFAULT_UNITS;
+});
+
+const handleDocumentClick = (e) => {
+  if (autocompleteBoxRef.value && !autocompleteBoxRef.value.contains(e.target)) {
+    showSuggestions.value = false;
+  }
 };
 
+const handleDocumentKeydown = (e) => {
+  if (e.key === 'Escape') {
+    showSuggestions.value = false;
+  }
+};
+
+onMounted(() => {
+  document.addEventListener('click', handleDocumentClick);
+  document.addEventListener('keydown', handleDocumentKeydown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', handleDocumentClick);
+  document.removeEventListener('keydown', handleDocumentKeydown);
+});
+
 const onBaseSearchInput = () => {
-  const q = normalizeText(baseSearchQuery.value);
+  const q = normalizeForSearch(baseSearchQuery.value);
   if (q === '') {
     filteredSuggestions.value = [];
     showSuggestions.value = false;
     return;
   }
   filteredSuggestions.value = props.items.filter(item => {
-    const id = normalizeText(item.item_id);
-    const name = normalizeText(item.item_name);
-    const maker = normalizeText(item.maker);
-    const number = normalizeText(item.item_number);
+    const id = normalizeForSearch(item.item_id);
+    const name = normalizeForSearch(item.item_name);
+    const maker = normalizeForSearch(item.maker);
+    const number = normalizeForSearch(item.item_number);
     return id.includes(q) || name.includes(q) || maker.includes(q) || number.includes(q);
   }).slice(0, 10);
   showSuggestions.value = true;
@@ -226,36 +267,47 @@ const onBaseSearchInput = () => {
 const selectBaseItem = async (item) => {
   baseSearchQuery.value = `${item.item_id} - ${item.item_name}`;
   showSuggestions.value = false;
+  duplicateErrorMsg.value = '';
 
   form.value.item_name = item.item_name || '';
   form.value.maker = item.maker || '';
   form.value.item_number = item.item_number || '';
-  form.value.item_type = item.item_type || 'パーツ';
+  form.value.item_type = item.item_type || 'PARTS';
   form.value.unit = item.unit || '個';
   form.value.selling_price = item.selling_price || 0;
   form.value.reorder_point = item.reorder_point || 0;
   form.value.is_asset_managed = item.is_asset_managed || false;
   form.value.notes = item.notes || '';
 
+  // 分類選択を一旦リセットしてから逆引きする
+  selectedCategory.value = '';
+  selectedSubCategory.value = '';
+  subCategories.value = [];
+  smallCategories.value = [];
+  form.value.small_category_id = '';
+  emit('fetch-next-id', '');
+
   if (item.small_category_id) {
-    form.value.small_category_id = item.small_category_id;
-    for (const c of props.categories) {
-      const subRes = await fetch(`/api/categories/sub?category_id=${c.category_id}`);
-      const subs = await subRes.json();
-      for (const sc of subs) {
-        const smallRes = await fetch(`/api/categories/small?sub_category_id=${sc.sub_category_id}`);
-        const smalls = await smallRes.json();
-        const found = smalls.find(sm => sm.small_category_id === item.small_category_id);
-        if (found) {
-          selectedCategory.value = c.category_id;
-          subCategories.value = subs;
-          selectedSubCategory.value = sc.sub_category_id;
-          smallCategories.value = smalls;
-          form.value.small_category_id = item.small_category_id;
-          emit('fetch-next-id', form.value.small_category_id);
-          return;
-        }
+    try {
+      const [allSubs, allSmalls] = await Promise.all([
+        fetchSubCategories(),
+        fetchSmallCategories()
+      ]);
+      const targetSmall = allSmalls.find(sm => sm.small_category_id === item.small_category_id);
+      const targetSub = targetSmall
+        ? allSubs.find(sc => sc.sub_category_id === targetSmall.sub_category_id)
+        : null;
+
+      if (targetSmall && targetSub) {
+        selectedCategory.value = targetSub.category_id;
+        subCategories.value = allSubs.filter(sc => sc.category_id === targetSub.category_id);
+        selectedSubCategory.value = targetSub.sub_category_id;
+        smallCategories.value = allSmalls.filter(sm => sm.sub_category_id === targetSub.sub_category_id);
+        form.value.small_category_id = targetSmall.small_category_id;
+        emit('fetch-next-id', form.value.small_category_id);
       }
+    } catch (err) {
+      console.error('分類逆引き失敗:', err);
     }
   }
 };
@@ -268,8 +320,11 @@ const onCategoryChange = async () => {
   emit('fetch-next-id', '');
 
   if (!selectedCategory.value) return;
-  const res = await fetch(`/api/categories/sub?category_id=${selectedCategory.value}`);
-  subCategories.value = await res.json();
+  try {
+    subCategories.value = await fetchSubCategories(selectedCategory.value);
+  } catch (err) {
+    console.error('中分類取得失敗:', err);
+  }
 };
 
 const onSubCategoryChange = async () => {
@@ -278,44 +333,57 @@ const onSubCategoryChange = async () => {
   emit('fetch-next-id', '');
 
   if (!selectedSubCategory.value) return;
-  const res = await fetch(`/api/categories/small?sub_category_id=${selectedSubCategory.value}`);
-  smallCategories.value = await res.json();
+  try {
+    smallCategories.value = await fetchSmallCategories(selectedSubCategory.value);
+  } catch (err) {
+    console.error('小分類取得失敗:', err);
+  }
 };
 
 const handleRegister = () => {
   duplicateErrorMsg.value = '';
-  const trimmedName = normalizeText(form.value.item_name);
-  const trimmedNumber = normalizeText(form.value.item_number);
+  const trimmedName = (form.value.item_name || '').trim();
+  const trimmedNumber = (form.value.item_number || '').trim();
 
   if (!trimmedName) {
-    alert('品名は必須です。');
+    duplicateErrorMsg.value = '品名は必須です。';
     return;
   }
 
-  // 重複チェック
-  const isDuplicate = props.items.some(existing => {
-    const existingName = normalizeText(existing.item_name);
-    const existingNumber = normalizeText(existing.item_number);
-    return existingName === trimmedName && existingNumber === trimmedNumber;
+  if (form.value.maker === '__NEW__' && !customMakerName.value.trim()) {
+    duplicateErrorMsg.value = '新規メーカー名を入力してください。';
+    return;
+  }
+
+  // 重複チェック（比較のみ正規化ヘルパーを使い、元の入力文字種は保持する）
+  const normName = normalizeForSearch(trimmedName);
+  const normNumber = normalizeForSearch(trimmedNumber);
+  const dup = props.items.find(existing => {
+    const existingName = normalizeForSearch(existing.item_name);
+    const existingNumber = normalizeForSearch(existing.item_number);
+    return existingName === normName && existingNumber === normNumber;
   });
 
-  if (isDuplicate) {
-    duplicateErrorMsg.value = `[品名: ${trimmedName}] と [型式 / メーカー品番: ${trimmedNumber || 'なし'}] が同一の品目がすでに登録されています。`;
+  if (dup) {
+    duplicateErrorMsg.value = `[品名: ${dup.item_name}] と [型式 / メーカー品番: ${dup.item_number || 'なし'}] が同一の品目がすでに登録されています (既存ID: ${dup.item_id})。`;
     return;
   }
 
-  form.value.item_name = trimmedName;
-  form.value.item_number = trimmedNumber;
+  const payload = {
+    ...form.value,
+    item_name: trimmedName,
+    item_number: trimmedNumber
+  };
 
   // 親へデータを渡す（新規メーカー名も含める）
   emit('register', {
-    formValue: form.value,
+    formValue: payload,
     customMakerName: customMakerName.value,
     onError: (msg) => { duplicateErrorMsg.value = msg; },
     resetForm: () => {
       form.value = {
         small_category_id: '',
-        item_type: 'パーツ',
+        item_type: 'PARTS',
         maker: '',
         item_name: '',
         item_number: '',

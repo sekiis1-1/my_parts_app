@@ -1,8 +1,8 @@
 <template>
-  <div v-if="isOpen" class="modal-overlay" @click.self="close">
+  <div v-if="isOpen && item" class="modal-overlay" @click.self="close">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>品目詳細情報 ({{ item.item_id }})</h3>
+        <h3>品目詳細情報 ({{ form.item_id }})</h3>
         <button @click="close" class="btn-close">×</button>
       </div>
 
@@ -29,7 +29,7 @@
               <div>
                 <select v-model="form.maker" :disabled="!isEditing" required>
                   <option value="">選択してください</option>
-                  <option v-for="m in makers" :key="m.maker_id" :value="m.maker_name">
+                  <option v-for="m in availableMakers" :key="m.maker_id" :value="m.maker_name">
                     {{ m.maker_name }}
                   </option>
                   <option value="__NEW__" class="option-new">+ 新規メーカーを登録する</option>
@@ -53,17 +53,14 @@
             <div class="modal-field">
               <label>品目タイプ:</label>
               <select v-model="form.item_type" :disabled="!isEditing" required>
-                <option value="パーツ">パーツ</option>
-                <option value="サービス">サービス</option>
+                <option v-for="t in availableItemTypes" :key="t" :value="t">{{ t }}</option>
               </select>
             </div>
 
             <div class="modal-field">
               <label>単位:</label>
               <select v-model="form.unit" :disabled="!isEditing" required>
-                <option value="個">個</option>
-                <option value="ケース">ケース</option>
-                <option value="式">式</option>
+                <option v-for="u in availableUnits" :key="u" :value="u">{{ u }}</option>
               </select>
             </div>
 
@@ -101,6 +98,10 @@
             </div>
           </div>
 
+          <div v-if="errorMsg" class="error-msg-red">
+            {{ errorMsg }}
+          </div>
+
           <!-- モーダルフッターアクション -->
           <div class="modal-footer">
             <template v-if="!isEditing">
@@ -127,7 +128,7 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue';
+import { ref, computed, watch } from 'vue';
 
 const props = defineProps({
   isOpen: { type: Boolean, required: true },
@@ -137,21 +138,50 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'save']);
 
+const DEFAULT_ITEM_TYPES = ['PARTS', 'SERVICE'];
+const DEFAULT_UNITS = ['個', 'ケース', '式'];
+
 const isEditing = ref(false);
 const form = ref({});
 const customMakerName = ref('');
+const errorMsg = ref('');
+
+const availableMakers = computed(() => {
+  if (!form.value.maker || form.value.maker === '__NEW__') {
+    return props.makers;
+  }
+  const exists = props.makers.some((m) => m.maker_name === form.value.maker);
+  if (exists) return props.makers;
+  return [{ maker_id: '__EXISTING__', maker_name: form.value.maker }, ...props.makers];
+});
+
+const availableItemTypes = computed(() => {
+  if (form.value.item_type && !DEFAULT_ITEM_TYPES.includes(form.value.item_type)) {
+    return [form.value.item_type, ...DEFAULT_ITEM_TYPES];
+  }
+  return DEFAULT_ITEM_TYPES;
+});
+
+const availableUnits = computed(() => {
+  if (form.value.unit && !DEFAULT_UNITS.includes(form.value.unit)) {
+    return [form.value.unit, ...DEFAULT_UNITS];
+  }
+  return DEFAULT_UNITS;
+});
 
 // 親から渡された item が変更されたら、ローカルの編集用フォームにディープコピーする
 watch(() => props.item, (newItem) => {
   if (newItem) {
     form.value = JSON.parse(JSON.stringify(newItem));
     customMakerName.value = '';
+    errorMsg.value = '';
     isEditing.value = false;
   }
 }, { immediate: true });
 
 const close = () => {
   isEditing.value = false;
+  errorMsg.value = '';
   emit('close');
 };
 
@@ -160,11 +190,24 @@ const cancel = () => {
     form.value = JSON.parse(JSON.stringify(props.item));
   }
   customMakerName.value = '';
+  errorMsg.value = '';
   isEditing.value = false;
 };
 
 const save = () => {
-  emit('save', { formValue: form.value, customMakerName: customMakerName.value });
+  errorMsg.value = '';
+  emit('save', {
+    formValue: form.value,
+    customMakerName: customMakerName.value,
+    onSuccess: () => {
+      isEditing.value = false;
+      customMakerName.value = '';
+      errorMsg.value = '';
+    },
+    onError: (msg) => {
+      errorMsg.value = msg;
+    }
+  });
 };
 
 // 日付フォーマットヘルパー
@@ -204,4 +247,5 @@ const formatDateTime = (dateStr) => {
 .btn-secondary { background: #64748b; color: #fff; padding: 8px 16px; border: none; border-radius: 4px; cursor: pointer; font-weight: 500; }
 .option-new { font-weight: bold; color: #2563eb; }
 .mt-1 { margin-top: 4px; }
+.error-msg-red { color: #dc2626; background-color: #fef2f2; border: 1px solid #fca5a5; padding: 10px 14px; border-radius: 4px; font-size: 0.9rem; font-weight: bold; margin-top: 14px; }
 </style>

@@ -28,6 +28,14 @@ func NewCategoryRepository(db *gorm.DB) CategoryRepository {
 	return &categoryRepository{db: db}
 }
 
+// WithTx は指定されたトランザクションをバインドしたリポジトリを返します
+func (r *categoryRepository) WithTx(tx *gorm.DB) CategoryRepository {
+	if tx == nil {
+		return r
+	}
+	return &categoryRepository{db: tx}
+}
+
 func (r *categoryRepository) UpsertCategory(c *model.Category) error {
 	return r.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "category_id"}},

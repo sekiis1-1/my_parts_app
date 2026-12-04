@@ -50,7 +50,7 @@ func main() {
 	categoryHandler := handler.NewCategoryHandler(categoryService)
 
 	itemRepo := repository.NewItemRepository(database.DB)
-	itemService := service.NewItemService(itemRepo, categoryRepo)
+	itemService := service.NewItemService(itemRepo)
 	itemHandler := handler.NewItemHandler(itemService)
 
 	supplierRepo := repository.NewSupplierRepository(database.DB)
@@ -81,6 +81,7 @@ func main() {
 	poRepo := repository.NewPurchaseOrderRepository(database.DB, supplierRepo)
 	// poService := service.NewPurchaseOrderService(poRepo, stockRepo)
 	poService := service.NewPurchaseOrderService(poRepo, itemRepo)
+	poService.SetMasterServices(supplierService, makerService, itemService)
 	poHandler := handler.NewPurchaseOrderHandler(poService)
 
 	csvHandler := handler.NewCsvHandler(
@@ -94,6 +95,7 @@ func main() {
 		makerService,
 		poService,
 	)
+	csvHandler.SetDB(database.DB)
 
 	// 初回起動時の初期CSVファイル取込
 	if err := database.ImportInitialCSVFiles(csvHandler, "seed_csv"); err != nil {

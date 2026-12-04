@@ -13,6 +13,7 @@ type SupplierRepository interface {
 	GetAllSuppliers() ([]model.Supplier, error)
 
 	UpsertSupplierItem(si *model.SupplierItem) error
+	EnsureSupplierItem(tx *gorm.DB, supplierID, itemID string) error
 	GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error)
 	GetSupplierItemsByItemID(itemID string) ([]model.SupplierItem, error)
 	AddItemPrice(tx *gorm.DB, ip *model.ItemPrice) error
@@ -57,6 +58,28 @@ func (r *supplierRepository) UpsertSupplierItem(si *model.SupplierItem) error {
 		Columns:   []clause.Column{{Name: "supplier_id"}, {Name: "item_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"supplier_item_number", "lead_time_days", "min_order_qty", "packing_unit_qty", "is_primary"}),
 	}).Create(si).Error
+}
+
+// EnsureSupplierItem は指定した仕入先・品目の紐付けが存在しない場合のみ初期登録します（既存設定は上書きしません）
+func (r *supplierRepository) EnsureSupplierItem(tx *gorm.DB, supplierID, itemID string) error {
+	dbTx := tx
+	if dbTx == nil {
+		dbTx = r.db
+	}
+	if supplierID == "" || itemID == "" {
+		return nil
+	}
+	si := model.SupplierItem{
+		SupplierID:     supplierID,
+		ItemID:         itemID,
+		MinOrderQty:    1,
+		PackingUnitQty: 1,
+		IsPrimary:      false,
+	}
+	return dbTx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "supplier_id"}, {Name: "item_id"}},
+		DoNothing: true,
+	}).Create(&si).Error
 }
 
 // start_date が同日の場合でも price_id が最大のものを一意に特定するサブクエリ
@@ -207,7 +230,7 @@ func (r *supplierRepository) UpsertItemPriceFromCSV(ip *model.ItemPrice) error {
 func (r *supplierRepository) GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error) {
 	var list []model.ItemPrice
 	err := r.db.Where("supplier_id = ? AND item_id = ?", supplierID, itemID).
-		Order("start_date DESC").
+		Order("start_date DESC, price_id DESC").
 		Find(&list).Error
 	return list, err
 }

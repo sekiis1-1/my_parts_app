@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -38,11 +39,11 @@ func (h *PurchaseOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Reques
 	}
 
 	if err := h.poService.CreateOrder(&order); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writePOServiceError(w, err)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(order)
 }
@@ -62,11 +63,65 @@ func (h *PurchaseOrderHandler) CreateBulkOrders(w http.ResponseWriter, r *http.R
 
 	createdOrders, err := h.poService.CreateBulkOrders(&input)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writePOServiceError(w, err)
+		return
+	}
+	if createdOrders == nil {
+		createdOrders = []*model.PurchaseOrder{}
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(createdOrders)
+}
+
+// CreateIntegratedOrder 新規仕入先・品目登録を含む仕入先起点発注の統合登録 (POST /api/purchase-orders/integrated)
+func (h *PurchaseOrderHandler) CreateIntegratedOrder(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
+	var input model.IntegratedCreatePurchaseOrderInput
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		http.Error(w, "無効なリクエストボディです: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	created, err := h.poService.CreateIntegratedOrder(&input)
+	if err != nil {
+		writePOServiceError(w, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(created)
+}
+
+// CreateIntegratedBulkOrders 新規仕入先・品目登録を含む現場起点一括発注の統合登録 (POST /api/purchase-orders/bulk-integrated)
+func (h *PurchaseOrderHandler) CreateIntegratedBulkOrders(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var input model.IntegratedBulkCreatePurchaseOrderInput
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		http.Error(w, "無効なリクエストボディです: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	createdOrders, err := h.poService.CreateIntegratedBulkOrders(&input)
+	if err != nil {
+		writePOServiceError(w, err)
+		return
+	}
+	if createdOrders == nil {
+		createdOrders = []*model.PurchaseOrder{}
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(createdOrders)
 }
@@ -83,8 +138,11 @@ func (h *PurchaseOrderHandler) GetAllOrders(w http.ResponseWriter, r *http.Reque
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if orders == nil {
+		orders = []model.PurchaseOrder{}
+	}
 
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	json.NewEncoder(w).Encode(orders)
 }
 
@@ -92,7 +150,11 @@ func (h *PurchaseOrderHandler) GetAllOrders(w http.ResponseWriter, r *http.Reque
 // GET  /api/purchase-orders/{id}
 // POST /api/purchase-orders/{id}/items/{item_id}/receive
 func (h *PurchaseOrderHandler) HandleOrderByID(w http.ResponseWriter, r *http.Request) {
-	path := strings.TrimPrefix(r.URL.Path, "/api/purchase-orders/")
+	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/purchase-orders/"), "/")
+	if path == "" {
+		http.Error(w, "Not Found", http.StatusNotFound)
+		return
+	}
 	parts := strings.Split(path, "/")
 
 	// utils.ParsePositiveID で数値変換と正数チェックを一括実行
@@ -114,8 +176,41 @@ func (h *PurchaseOrderHandler) HandleOrderByID(w http.ResponseWriter, r *http.Re
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		json.NewEncoder(w).Encode(order)
+		return
+	}
+
+	// PUT /api/purchase-orders/{id}
+	if len(parts) == 1 && r.Method == http.MethodPut {
+		var input model.PurchaseOrder
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			http.Error(w, "無効なリクエストボディです: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		updated, err := h.poService.UpdateOrder(orderID, &input)
+		if err != nil {
+			writePOServiceError(w, err)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		json.NewEncoder(w).Encode(updated)
+		return
+	}
+
+	// POST /api/purchase-orders/{id}/cancel
+	if len(parts) == 2 && parts[1] == "cancel" && r.Method == http.MethodPost {
+		if err := h.poService.CancelOrder(orderID); err != nil {
+			writePOServiceError(w, err)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		json.NewEncoder(w).Encode(map[string]string{
+			"message": "発注をキャンセルしました",
+		})
 		return
 	}
 
@@ -139,11 +234,11 @@ func (h *PurchaseOrderHandler) HandleOrderByID(w http.ResponseWriter, r *http.Re
 
 		err = h.poService.ReceiveOrderItem(orderID, orderItemID, warehouseID, employeeID)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			writePOServiceError(w, err)
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		json.NewEncoder(w).Encode(map[string]string{
 			"message": "入荷処理および在庫の反映が完了しました",
 		})
@@ -151,4 +246,17 @@ func (h *PurchaseOrderHandler) HandleOrderByID(w http.ResponseWriter, r *http.Re
 	}
 
 	http.Error(w, "Not Found", http.StatusNotFound)
+}
+
+func writePOServiceError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, service.ErrInvalidPurchaseOrderInput):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, service.ErrPurchaseOrderNotFound):
+		http.Error(w, err.Error(), http.StatusNotFound)
+	case errors.Is(err, service.ErrPurchaseOrderConflict):
+		http.Error(w, err.Error(), http.StatusConflict)
+	default:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
 }

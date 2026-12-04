@@ -81,6 +81,7 @@ func main() {
 	poRepo := repository.NewPurchaseOrderRepository(database.DB, supplierRepo)
 	// poService := service.NewPurchaseOrderService(poRepo, stockRepo)
 	poService := service.NewPurchaseOrderService(poRepo, itemRepo)
+	poService.SetMasterServices(supplierService, makerService, itemService)
 	poHandler := handler.NewPurchaseOrderHandler(poService)
 
 	csvHandler := handler.NewCsvHandler(

@@ -15,8 +15,8 @@ Thumbs.db
 
 # === Go関連のビルド成果物 ===
 # ビルドによって生成される実行ファイル（WindowsのexeやMac/Linuxのバイナリ）
-*.exe
-*.exe~
+./*.exe
+./*.exe~
 *.dll
 *.so
 *.dylib

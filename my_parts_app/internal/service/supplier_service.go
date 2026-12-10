@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"gorm.io/gorm"
 )
 
@@ -59,7 +60,7 @@ func (s *supplierService) UpsertSupplier(sup *model.Supplier) error {
 	utils.TrimStrings(&sup.SupplierID, &sup.SupplierName, &sup.ContactPerson, &sup.Notes)
 
 	if sup.SupplierID == "" || sup.SupplierName == "" {
-		return fmt.Errorf("仕入先IDおよび仕入先名は必須です")
+		return errors.New("仕入先IDおよび仕入先名は必須です")
 	}
 
 	// IDと名称、連絡先・メールの正規化
@@ -68,34 +69,42 @@ func (s *supplierService) UpsertSupplier(sup *model.Supplier) error {
 	sup.Phone = utils.SanitizePhone(sup.Phone)
 	sup.Email = utils.SanitizeEmail(sup.Email)
 	existingList, err := s.repo.GetAllSuppliers()
-	if err == nil {
-		targetNorm := utils.NormalizeCompanyName(sup.SupplierName)
-		for _, existing := range existingList {
-			if existing.SupplierID != sup.SupplierID && utils.NormalizeCompanyName(existing.SupplierName) == targetNorm {
-				// 既存仕入先と重複している場合は既存レコードのIDへ寄せて処理
-				sup.SupplierID = existing.SupplierID
-				sup.SupplierName = existing.SupplierName
-				break
-			}
+	if err != nil {
+		return errors.Wrap(err, "仕入先重複チェック用の既存仕入先取得エラー")
+	}
+	targetNorm := utils.NormalizeCompanyName(sup.SupplierName)
+	for _, existing := range existingList {
+		if existing.SupplierID != sup.SupplierID && utils.NormalizeCompanyName(existing.SupplierName) == targetNorm {
+			// 既存仕入先と重複している場合は既存レコードのIDへ寄せて処理
+			sup.SupplierID = existing.SupplierID
+			sup.SupplierName = existing.SupplierName
+			break
 		}
 	}
-	return s.repo.UpsertSupplier(sup)
+	if err := s.repo.UpsertSupplier(sup); err != nil {
+		return errors.Wrapf(err, "仕入先保存エラー (SupplierID: %s)", sup.SupplierID)
+	}
+	return nil
 }
 
 // GetAllSuppliers は仕入先マスタの全レコードを取得します
 func (s *supplierService) GetAllSuppliers() ([]model.Supplier, error) {
-	return s.repo.GetAllSuppliers()
+	list, err := s.repo.GetAllSuppliers()
+	if err != nil {
+		return nil, errors.Wrap(err, "仕入先一覧取得エラー")
+	}
+	return list, nil
 }
 
 // 取扱品目の更新および初回単価の同期記録
 func (s *supplierService) UpsertSupplierItem(si *model.SupplierItem) error {
 	if si.SupplierID == "" || si.ItemID == "" {
-		return fmt.Errorf("仕入先IDおよび品目IDは必須です")
+		return errors.New("仕入先IDおよび品目IDは必須です")
 	}
 
 	// 1. 取扱品目の登録・更新
 	if err := s.repo.UpsertSupplierItem(si); err != nil {
-		return err
+		return errors.Wrapf(err, "仕入先取扱品目保存エラー (SupplierID: %s, ItemID: %s)", si.SupplierID, si.ItemID)
 	}
 
 	// 2. もしリクエスト時に初期仕入単価(latest_purchase_price)が含まれている場合、単価履歴にも新規追加
@@ -107,7 +116,9 @@ func (s *supplierService) UpsertSupplierItem(si *model.SupplierItem) error {
 			StartDate:      time.Now(),
 			RevisionReason: "取扱品目追加時設定",
 		}
-		return s.repo.AddItemPrice(nil, priceRecord)
+		if err := s.repo.AddItemPrice(nil, priceRecord); err != nil {
+			return errors.Wrapf(err, "初回仕入単価履歴登録エラー (SupplierID: %s, ItemID: %s)", si.SupplierID, si.ItemID)
+		}
 	}
 
 	return nil
@@ -120,12 +131,15 @@ func (s *supplierService) UpsertSupplierItemOnly(si *model.SupplierItem) error {
 	si.ItemID = utils.NormalizeText(si.ItemID)
 
 	if si.SupplierID == "" || si.ItemID == "" {
-		return fmt.Errorf("仕入先IDおよび品目IDは必須です")
+		return errors.New("仕入先IDおよび品目IDは必須です")
 	}
 	if si.LeadTimeDays < 0 || si.MinOrderQty < 0 || si.PackingUnitQty < 0 {
-		return fmt.Errorf("納入日数・最小発注数量・梱包単位数量は0以上で指定してください")
+		return errors.New("納入日数・最小発注数量・梱包単位数量は0以上で指定してください")
 	}
-	return s.repo.UpsertSupplierItem(si)
+	if err := s.repo.UpsertSupplierItem(si); err != nil {
+		return errors.Wrapf(err, "CSV仕入先取扱品目保存エラー (SupplierID: %s, ItemID: %s)", si.SupplierID, si.ItemID)
+	}
+	return nil
 }
 
 // 改定単価の追加登録
@@ -133,10 +147,10 @@ func (s *supplierService) AddItemPrice(ip *model.ItemPrice) error {
 	utils.TrimStrings(&ip.SupplierID, &ip.ItemID)
 
 	if ip.SupplierID == "" || ip.ItemID == "" {
-		return fmt.Errorf("仕入先IDおよび品目IDは必須です")
+		return errors.New("仕入先IDおよび品目IDは必須です")
 	}
 	if ip.PurchasePrice < 0 {
-		return fmt.Errorf("仕入単価は0以上を指定してください")
+		return errors.New("仕入単価は0以上を指定してください")
 	}
 
 	// ID類の正規化
@@ -146,7 +160,10 @@ func (s *supplierService) AddItemPrice(ip *model.ItemPrice) error {
 	// 改定理由が空の場合はデフォルト値を設定 (DefaultIfEmpty の活用)
 	ip.RevisionReason = utils.DefaultIfEmpty(ip.RevisionReason, "最新仕入価格")
 
-	return s.repo.AddItemPrice(nil, ip)
+	if err := s.repo.AddItemPrice(nil, ip); err != nil {
+		return errors.Wrapf(err, "仕入単価履歴追加エラー (SupplierID: %s, ItemID: %s)", ip.SupplierID, ip.ItemID)
+	}
+	return nil
 }
 
 // UpsertItemPriceFromCSV はCSVインポート用に単価履歴を登録・更新します
@@ -156,52 +173,75 @@ func (s *supplierService) UpsertItemPriceFromCSV(ip *model.ItemPrice) error {
 	ip.ItemID = utils.NormalizeText(ip.ItemID)
 
 	if ip.SupplierID == "" || ip.ItemID == "" {
-		return fmt.Errorf("仕入先IDおよび品目IDは必須です")
+		return errors.New("仕入先IDおよび品目IDは必須です")
 	}
 	if ip.PurchasePrice < 0 {
-		return fmt.Errorf("仕入単価は0以上を指定してください")
+		return errors.New("仕入単価は0以上を指定してください")
 	}
 	if ip.StartDate.IsZero() {
-		return fmt.Errorf("適用開始日は必須です")
+		return errors.New("適用開始日は必須です")
 	}
 
 	ip.RevisionReason = utils.DefaultIfEmpty(ip.RevisionReason, "最新仕入価格")
-	return s.repo.UpsertItemPriceFromCSV(ip)
+	if err := s.repo.UpsertItemPriceFromCSV(ip); err != nil {
+		return errors.Wrapf(err, "CSV仕入単価履歴保存エラー (PriceID: %d, SupplierID: %s, ItemID: %s)", ip.PriceID, ip.SupplierID, ip.ItemID)
+	}
+	return nil
 }
 
 func (s *supplierService) GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error) {
 	if supplierID == "" {
-		return nil, fmt.Errorf("supplier_id を指定してください")
+		return nil, errors.New("supplier_id を指定してください")
 	}
-	return s.repo.GetSupplierItemsBySupplierID(supplierID)
+	list, err := s.repo.GetSupplierItemsBySupplierID(supplierID)
+	if err != nil {
+		return nil, errors.Wrapf(err, "仕入先別取扱品目取得エラー (SupplierID: %s)", supplierID)
+	}
+	return list, nil
 }
 
 func (s *supplierService) GetSupplierItemsByItemID(itemID string) ([]model.SupplierItem, error) {
 	if itemID == "" {
-		return nil, fmt.Errorf("item_id を指定してください")
+		return nil, errors.New("item_id を指定してください")
 	}
-	return s.repo.GetSupplierItemsByItemID(itemID)
+	list, err := s.repo.GetSupplierItemsByItemID(itemID)
+	if err != nil {
+		return nil, errors.Wrapf(err, "品目別取扱仕入先取得エラー (ItemID: %s)", itemID)
+	}
+	return list, nil
 }
 
 func (s *supplierService) GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error) {
 	if supplierID == "" || itemID == "" {
-		return nil, fmt.Errorf("supplier_id と item_id の両方を指定してください")
+		return nil, errors.New("supplier_id と item_id の両方を指定してください")
 	}
-	return s.repo.GetPriceHistory(supplierID, itemID)
+	list, err := s.repo.GetPriceHistory(supplierID, itemID)
+	if err != nil {
+		return nil, errors.Wrapf(err, "仕入単価履歴取得エラー (SupplierID: %s, ItemID: %s)", supplierID, itemID)
+	}
+	return list, nil
 }
 
 func (s *supplierService) GetAllSupplierItems() ([]model.SupplierItem, error) {
-	return s.repo.GetAllSupplierItems()
+	list, err := s.repo.GetAllSupplierItems()
+	if err != nil {
+		return nil, errors.Wrap(err, "全仕入先取扱品目取得エラー")
+	}
+	return list, nil
 }
 
 func (s *supplierService) GetAllItemPrices() ([]model.ItemPrice, error) {
-	return s.repo.GetAllItemPrices()
+	list, err := s.repo.GetAllItemPrices()
+	if err != nil {
+		return nil, errors.Wrap(err, "全単価履歴取得エラー")
+	}
+	return list, nil
 }
 
 func (s *supplierService) GenerateNextSupplierID() (string, error) {
 	suppliers, err := s.repo.GetAllSuppliers()
 	if err != nil {
-		return "", err
+		return "", errors.Wrap(err, "採番用仕入先一覧取得エラー")
 	}
 	return nextSupplierIDFromList(suppliers), nil
 }
@@ -228,7 +268,7 @@ func (s *supplierService) ValidateAndGetSupplierID(supplierName string) (string,
 
 	suppliers, err := s.repo.GetAllSuppliers()
 	if err != nil {
-		return "", err
+		return "", errors.Wrap(err, "仕入先検証用一覧取得エラー")
 	}
 
 	// 2. 既存の supplier_id との一致を確認（ID指定CSVへの対応）
@@ -263,7 +303,7 @@ func (s *supplierService) ValidateAndGetSupplierID(supplierName string) (string,
 	}
 
 	if err := s.repo.UpsertSupplier(&newSup); err != nil {
-		return "", fmt.Errorf("新規仕入先自動登録エラー: %w", err)
+		return "", errors.Wrapf(err, "新規仕入先自動登録エラー (SupplierID: %s)", nextID)
 	}
 	return nextID, nil
 }

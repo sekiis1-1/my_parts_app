@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"gorm.io/gorm"
 )
 
@@ -43,7 +44,7 @@ func (s *itemService) WithTx(tx *gorm.DB) ItemService {
 
 func (s *itemService) UpsertItem(item *model.Item) error {
 	if item == nil {
-		return fmt.Errorf("品目データが指定されていません")
+		return errors.New("品目データが指定されていません")
 	}
 
 	// 0. 各文字列フィールドの前後空白（全角・半角）を除去
@@ -62,13 +63,13 @@ func (s *itemService) UpsertItem(item *model.Item) error {
 	item.ItemNumber = utils.NormalizeText(item.ItemNumber)
 
 	if item.ItemName == "" {
-		return fmt.Errorf("品目名は必須です")
+		return errors.New("品目名は必須です")
 	}
 	if item.SellingPrice < 0 {
-		return fmt.Errorf("売価は0以上で指定してください")
+		return errors.New("売価は0以上で指定してください")
 	}
 	if item.ReorderPoint < 0 {
-		return fmt.Errorf("発注点は0以上で指定してください")
+		return errors.New("発注点は0以上で指定してください")
 	}
 
 	item.SmallCategoryID = utils.DefaultIfEmpty(item.SmallCategoryID, "NOT")
@@ -77,7 +78,7 @@ func (s *itemService) UpsertItem(item *model.Item) error {
 	// 同一の [品名] かつ [型式] を持つ既存レコードが他に存在しないかチェック
 	existingList, err := s.itemRepo.GetAllItems()
 	if err != nil {
-		return fmt.Errorf("重複チェックエラー: %w", err)
+		return errors.Wrap(err, "重複チェックエラー")
 	}
 	for _, existing := range existingList {
 		// 編集時の自レコード自身との重複は除外する
@@ -86,7 +87,7 @@ func (s *itemService) UpsertItem(item *model.Item) error {
 		}
 		if utils.NormalizeItemName(existing.ItemName) == item.ItemName &&
 			utils.NormalizeText(existing.ItemNumber) == item.ItemNumber {
-			return fmt.Errorf("品名[%s]と型式[%s]が同一の品目がすでに存在します (既存ID: %s)", item.ItemName, item.ItemNumber, existing.ItemID)
+			return errors.Errorf("品名[%s]と型式[%s]が同一の品目がすでに存在します (既存ID: %s)", item.ItemName, item.ItemNumber, existing.ItemID)
 		}
 	}
 
@@ -94,7 +95,7 @@ func (s *itemService) UpsertItem(item *model.Item) error {
 	if item.ItemID == "" {
 		nextID, err := s.GenerateNextItemID(item.SmallCategoryID)
 		if err != nil {
-			return err
+			return errors.Wrapf(err, "品目ID採番エラー (SmallCategoryID: %s)", item.SmallCategoryID)
 		}
 		item.ItemID = nextID
 
@@ -107,7 +108,7 @@ func (s *itemService) UpsertItem(item *model.Item) error {
 		// 既存更新の場合：DBから既存データを取得して売価の変更をチェック
 		existingItem, err := s.itemRepo.GetItemByID(item.ItemID)
 		if err != nil {
-			return fmt.Errorf("既存品目の取得に失敗しました: %w", err)
+			return errors.Wrapf(err, "既存品目の取得に失敗しました (ItemID: %s)", item.ItemID)
 		}
 		if existingItem != nil {
 			// 売価に変更があった場合、または既存レコードの売価更新日時が未設定の場合のみ更新
@@ -130,16 +131,20 @@ func (s *itemService) UpsertItem(item *model.Item) error {
 	// デフォルト値の補完および品目タイプ検証（PARTS / SERVICE のみ許容）
 	item.ItemType = normalizeAndDefaultItemType(item.ItemType)
 	if item.ItemType != "PARTS" && item.ItemType != "SERVICE" {
-		return fmt.Errorf("品目タイプは PARTS または SERVICE を指定してください: %s", item.ItemType)
+		return errors.Errorf("品目タイプは PARTS または SERVICE を指定してください: %s", item.ItemType)
 	}
 	item.Unit = utils.DefaultIfEmpty(item.Unit, "個")
 
 	if err := s.itemRepo.UpsertItem(item); err != nil {
-		return err
+		return errors.Wrapf(err, "品目保存エラー (ItemID: %s)", item.ItemID)
 	}
 
 	// DB保存後の最新状態（updated_at や JOIN取得される small_category_name 等）を呼び出し元に反映
-	if saved, err := s.itemRepo.GetItemByID(item.ItemID); err == nil && saved != nil {
+	saved, err := s.itemRepo.GetItemByID(item.ItemID)
+	if err != nil {
+		return errors.Wrapf(err, "保存後の品目再取得エラー (ItemID: %s)", item.ItemID)
+	}
+	if saved != nil {
 		*item = *saved
 	}
 	return nil
@@ -148,7 +153,7 @@ func (s *itemService) UpsertItem(item *model.Item) error {
 // UpsertItemFromCSV は重複検証済みのCSV行を高速かつCSV日時を保持して登録・更新します
 func (s *itemService) UpsertItemFromCSV(item *model.Item) error {
 	if item == nil {
-		return fmt.Errorf("品目データが指定されていません")
+		return errors.New("品目データが指定されていません")
 	}
 
 	utils.TrimStrings(
@@ -166,19 +171,19 @@ func (s *itemService) UpsertItemFromCSV(item *model.Item) error {
 	item.ItemNumber = utils.NormalizeText(item.ItemNumber)
 
 	if item.ItemName == "" {
-		return fmt.Errorf("品目名は必須です")
+		return errors.New("品目名は必須です")
 	}
 	if item.SellingPrice < 0 {
-		return fmt.Errorf("売価は0以上で指定してください")
+		return errors.New("売価は0以上で指定してください")
 	}
 	if item.ReorderPoint < 0 {
-		return fmt.Errorf("発注点は0以上で指定してください")
+		return errors.New("発注点は0以上で指定してください")
 	}
 
 	if item.ItemID == "" {
 		nextID, err := s.GenerateNextItemID(item.SmallCategoryID)
 		if err != nil {
-			return err
+			return errors.Wrapf(err, "CSV品目ID採番エラー (SmallCategoryID: %s)", item.SmallCategoryID)
 		}
 		item.ItemID = nextID
 	}
@@ -190,29 +195,44 @@ func (s *itemService) UpsertItemFromCSV(item *model.Item) error {
 
 	item.ItemType = normalizeAndDefaultItemType(item.ItemType)
 	if item.ItemType != "PARTS" && item.ItemType != "SERVICE" {
-		return fmt.Errorf("品目タイプは PARTS または SERVICE を指定してください: %s", item.ItemType)
+		return errors.Errorf("品目タイプは PARTS または SERVICE を指定してください: %s", item.ItemType)
 	}
 	item.Unit = utils.DefaultIfEmpty(item.Unit, "個")
 
-	return s.itemRepo.UpsertItem(item)
+	if err := s.itemRepo.UpsertItem(item); err != nil {
+		return errors.Wrapf(err, "CSV品目保存エラー (ItemID: %s)", item.ItemID)
+	}
+	return nil
 }
 
 func (s *itemService) GetAllItems() ([]model.Item, error) {
-	return s.itemRepo.GetAllItems()
+	list, err := s.itemRepo.GetAllItems()
+	if err != nil {
+		return nil, errors.Wrap(err, "品目一覧取得エラー")
+	}
+	return list, nil
 }
 
 func (s *itemService) GetItemByID(id string) (*model.Item, error) {
 	if id == "" {
-		return nil, fmt.Errorf("品目IDを指定してください")
+		return nil, errors.New("品目IDを指定してください")
 	}
-	return s.itemRepo.GetItemByID(id)
+	item, err := s.itemRepo.GetItemByID(id)
+	if err != nil {
+		return nil, errors.Wrapf(err, "品目取得エラー (ItemID: %s)", id)
+	}
+	return item, nil
 }
 
 func (s *itemService) GetItemByItemNumber(itemNumber string) (*model.Item, error) {
 	if itemNumber == "" {
 		return nil, nil
 	}
-	return s.itemRepo.GetItemByItemNumber(itemNumber)
+	item, err := s.itemRepo.GetItemByItemNumber(itemNumber)
+	if err != nil {
+		return nil, errors.Wrapf(err, "型式による品目取得エラー (ItemNumber: %s)", itemNumber)
+	}
+	return item, nil
 }
 
 // GenerateNextItemID: small_category_id (例: MOT, SHV) を使用して 「ITM-{small_category_id}-{4桁連番}」 を生成
@@ -225,7 +245,7 @@ func (s *itemService) GenerateNextItemID(smallCategoryID string) (string, error)
 	prefix := fmt.Sprintf("ITM-%s-", smallCategoryID)
 	existingIDs, err := s.itemRepo.GetItemIDsByPrefix(prefix)
 	if err != nil {
-		return "", fmt.Errorf("採番エラー: %w", err)
+		return "", errors.Wrapf(err, "採番エラー (prefix: %s)", prefix)
 	}
 
 	maxSeq := 0

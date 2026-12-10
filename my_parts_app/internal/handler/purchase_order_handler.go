@@ -2,13 +2,14 @@ package handler
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/service"
 	"my_parts_app/internal/utils"
+
+	"github.com/cockroachdb/errors"
 )
 
 type PurchaseOrderHandler struct {
@@ -39,7 +40,7 @@ func (h *PurchaseOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Reques
 	}
 
 	if err := h.poService.CreateOrder(&order); err != nil {
-		writePOServiceError(w, err)
+		writePOServiceError(w, r, err)
 		return
 	}
 
@@ -63,7 +64,7 @@ func (h *PurchaseOrderHandler) CreateBulkOrders(w http.ResponseWriter, r *http.R
 
 	createdOrders, err := h.poService.CreateBulkOrders(&input)
 	if err != nil {
-		writePOServiceError(w, err)
+		writePOServiceError(w, r, err)
 		return
 	}
 	if createdOrders == nil {
@@ -90,7 +91,7 @@ func (h *PurchaseOrderHandler) CreateIntegratedOrder(w http.ResponseWriter, r *h
 
 	created, err := h.poService.CreateIntegratedOrder(&input)
 	if err != nil {
-		writePOServiceError(w, err)
+		writePOServiceError(w, r, err)
 		return
 	}
 
@@ -114,7 +115,7 @@ func (h *PurchaseOrderHandler) CreateIntegratedBulkOrders(w http.ResponseWriter,
 
 	createdOrders, err := h.poService.CreateIntegratedBulkOrders(&input)
 	if err != nil {
-		writePOServiceError(w, err)
+		writePOServiceError(w, r, err)
 		return
 	}
 	if createdOrders == nil {
@@ -135,7 +136,7 @@ func (h *PurchaseOrderHandler) GetAllOrders(w http.ResponseWriter, r *http.Reque
 
 	orders, err := h.poService.GetAllOrders()
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeInternalServerError(w, r, err)
 		return
 	}
 	if orders == nil {
@@ -168,7 +169,7 @@ func (h *PurchaseOrderHandler) HandleOrderByID(w http.ResponseWriter, r *http.Re
 	if len(parts) == 1 && r.Method == http.MethodGet {
 		order, err := h.poService.GetOrderByID(orderID)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeInternalServerError(w, r, err)
 			return
 		}
 		if order == nil {
@@ -191,7 +192,7 @@ func (h *PurchaseOrderHandler) HandleOrderByID(w http.ResponseWriter, r *http.Re
 
 		updated, err := h.poService.UpdateOrder(orderID, &input)
 		if err != nil {
-			writePOServiceError(w, err)
+			writePOServiceError(w, r, err)
 			return
 		}
 
@@ -203,7 +204,7 @@ func (h *PurchaseOrderHandler) HandleOrderByID(w http.ResponseWriter, r *http.Re
 	// POST /api/purchase-orders/{id}/cancel
 	if len(parts) == 2 && parts[1] == "cancel" && r.Method == http.MethodPost {
 		if err := h.poService.CancelOrder(orderID); err != nil {
-			writePOServiceError(w, err)
+			writePOServiceError(w, r, err)
 			return
 		}
 
@@ -234,7 +235,7 @@ func (h *PurchaseOrderHandler) HandleOrderByID(w http.ResponseWriter, r *http.Re
 
 		err = h.poService.ReceiveOrderItem(orderID, orderItemID, warehouseID, employeeID)
 		if err != nil {
-			writePOServiceError(w, err)
+			writePOServiceError(w, r, err)
 			return
 		}
 
@@ -248,7 +249,7 @@ func (h *PurchaseOrderHandler) HandleOrderByID(w http.ResponseWriter, r *http.Re
 	http.Error(w, "Not Found", http.StatusNotFound)
 }
 
-func writePOServiceError(w http.ResponseWriter, err error) {
+func writePOServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, service.ErrInvalidPurchaseOrderInput):
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -257,6 +258,6 @@ func writePOServiceError(w http.ResponseWriter, err error) {
 	case errors.Is(err, service.ErrPurchaseOrderConflict):
 		http.Error(w, err.Error(), http.StatusConflict)
 	default:
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeInternalServerError(w, r, err)
 	}
 }

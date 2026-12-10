@@ -1,9 +1,9 @@
 package repository
 
 import (
-	"errors"
 	"my_parts_app/internal/model"
 
+	"github.com/cockroachdb/errors"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -31,16 +31,21 @@ func (r *makerRepository) WithTx(tx *gorm.DB) MakerRepository {
 }
 
 func (r *makerRepository) UpsertMaker(m *model.Maker) error {
-	return r.db.Clauses(clause.OnConflict{
+	if err := r.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "maker_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"maker_name"}),
-	}).Create(m).Error
+	}).Create(m).Error; err != nil {
+		return errors.Wrapf(err, "メーカー登録・更新エラー (MakerID: %s)", m.MakerID)
+	}
+	return nil
 }
 
 func (r *makerRepository) GetAllMakers() ([]model.Maker, error) {
 	var list []model.Maker
-	err := r.db.Order("maker_id ASC").Find(&list).Error
-	return list, err
+	if err := r.db.Order("maker_id ASC").Find(&list).Error; err != nil {
+		return nil, errors.Wrap(err, "全メーカー取得エラー")
+	}
+	return list, nil
 }
 
 func (r *makerRepository) GetMakerByName(name string) (*model.Maker, error) {
@@ -53,7 +58,7 @@ func (r *makerRepository) GetMakerByName(name string) (*model.Maker, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrapf(err, "メーカー取得エラー (MakerName: %s)", name)
 	}
 	return &m, nil
 }

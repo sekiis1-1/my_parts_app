@@ -1,7 +1,6 @@
 package service
 
 import (
-	"errors"
 	"fmt"
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/repository"
@@ -9,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"gorm.io/gorm"
 )
 
@@ -30,7 +30,7 @@ func (e *purchaseOrderAppError) Error() string { return e.message }
 func (e *purchaseOrderAppError) Unwrap() error { return e.kind }
 
 func newPOError(kind error, message string) error {
-	return &purchaseOrderAppError{kind: kind, message: message}
+	return errors.WithStack(&purchaseOrderAppError{kind: kind, message: message})
 }
 
 type PurchaseOrderService interface {
@@ -198,7 +198,7 @@ func (s *purchaseOrderService) CreateOrder(order *model.PurchaseOrder) error {
 
 	tx := s.poRepo.GetDB().Begin()
 	if tx.Error != nil {
-		return fmt.Errorf("トランザクション開始エラー: %w", tx.Error)
+		return errors.Wrap(tx.Error, "トランザクション開始エラー")
 	}
 	defer tx.Rollback()
 
@@ -216,10 +216,13 @@ func (s *purchaseOrderService) CreateOrder(order *model.PurchaseOrder) error {
 	}
 
 	if err := s.poRepo.CreateOrder(tx, order); err != nil {
-		return err
+		return errors.Wrapf(err, "発注作成エラー (SupplierID: %s)", order.SupplierID)
 	}
 
-	return tx.Commit().Error
+	if err := tx.Commit().Error; err != nil {
+		return errors.Wrapf(err, "発注作成コミットエラー (OrderID: %d)", order.OrderID)
+	}
+	return nil
 }
 
 // CreateBulkOrders 現場起点一括発注（仕入先ごとに3層構造の発注データに自動分割して作成）
@@ -285,7 +288,7 @@ func (s *purchaseOrderService) CreateBulkOrders(input *model.BulkCreatePurchaseO
 
 	tx := s.poRepo.GetDB().Begin()
 	if tx.Error != nil {
-		return nil, fmt.Errorf("トランザクション開始エラー: %w", tx.Error)
+		return nil, errors.Wrap(tx.Error, "一括発注トランザクション開始エラー")
 	}
 	defer tx.Rollback()
 
@@ -335,14 +338,14 @@ func (s *purchaseOrderService) CreateBulkOrders(input *model.BulkCreatePurchaseO
 		}
 
 		if err := s.poRepo.CreateOrder(tx, po); err != nil {
-			return nil, fmt.Errorf("仕入先(%s)の発注作成失敗: %w", supplierID, err)
+			return nil, errors.Wrapf(err, "仕入先(%s)の発注作成失敗", supplierID)
 		}
 
 		createdOrders = append(createdOrders, po)
 	}
 
 	if err := tx.Commit().Error; err != nil {
-		return nil, fmt.Errorf("コミットエラー: %w", err)
+		return nil, errors.Wrap(err, "一括発注コミットエラー")
 	}
 
 	return createdOrders, nil
@@ -350,21 +353,37 @@ func (s *purchaseOrderService) CreateBulkOrders(input *model.BulkCreatePurchaseO
 
 func (s *purchaseOrderService) GetOrderByID(orderID int) (*model.PurchaseOrder, error) {
 	if orderID <= 0 {
-		return nil, fmt.Errorf("有効な発注IDを指定してください")
+		return nil, errors.New("有効な発注IDを指定してください")
 	}
-	return s.poRepo.GetOrderByID(orderID)
+	order, err := s.poRepo.GetOrderByID(orderID)
+	if err != nil {
+		return nil, errors.Wrapf(err, "発注詳細取得エラー (OrderID: %d)", orderID)
+	}
+	return order, nil
 }
 
 func (s *purchaseOrderService) GetAllOrders() ([]model.PurchaseOrder, error) {
-	return s.poRepo.GetAllOrders()
+	orders, err := s.poRepo.GetAllOrders()
+	if err != nil {
+		return nil, errors.Wrap(err, "発注一覧取得エラー")
+	}
+	return orders, nil
 }
 
 func (s *purchaseOrderService) GetAllOrderSites() ([]model.PurchaseOrderSite, error) {
-	return s.poRepo.GetAllOrderSites()
+	sites, err := s.poRepo.GetAllOrderSites()
+	if err != nil {
+		return nil, errors.Wrap(err, "発注現場グループ一覧取得エラー")
+	}
+	return sites, nil
 }
 
 func (s *purchaseOrderService) GetAllOrderItems() ([]model.PurchaseOrderItem, error) {
-	return s.poRepo.GetAllOrderItems()
+	items, err := s.poRepo.GetAllOrderItems()
+	if err != nil {
+		return nil, errors.Wrap(err, "発注明細一覧取得エラー")
+	}
+	return items, nil
 }
 
 // UpsertOrderFromCSV はCSVインポート用に発注ヘッダーを登録・更新します
@@ -375,27 +394,30 @@ func (s *purchaseOrderService) UpsertOrderFromCSV(order *model.PurchaseOrder) er
 	order.Status = strings.ToUpper(utils.DefaultIfEmpty(order.Status, "ORDERED"))
 
 	if order.SupplierID == "" || order.EmployeeID == "" {
-		return fmt.Errorf("仕入先および担当従業員は必須です")
+		return errors.New("仕入先および担当従業員は必須です")
 	}
 	if order.ShippingFee < 0 {
-		return fmt.Errorf("送料は0以上で指定してください")
+		return errors.New("送料は0以上で指定してください")
 	}
 	switch order.Status {
 	case "ORDERED", "PARTIAL", "RECEIVED", "CANCELLED":
 	default:
-		return fmt.Errorf("発注状態が不正です: %s", order.Status)
+		return errors.Errorf("発注状態が不正です: %s", order.Status)
 	}
 
 	if order.OrderDate == "" {
-		return fmt.Errorf("発注日時は必須です")
+		return errors.New("発注日時は必須です")
 	}
 	parsedDate, err := utils.ParseFlexibleDate(order.OrderDate)
 	if err != nil || parsedDate.IsZero() || parsedDate.Year() < 1900 {
-		return fmt.Errorf("発注日時の形式が不正です: %s", order.OrderDate)
+		return errors.Errorf("発注日時の形式が不正です: %s", order.OrderDate)
 	}
 	order.OrderDate = parsedDate.Format("2006-01-02")
 
-	return s.poRepo.UpsertOrder(nil, order)
+	if err := s.poRepo.UpsertOrder(nil, order); err != nil {
+		return errors.Wrapf(err, "CSV発注ヘッダー保存エラー (OrderID: %d)", order.OrderID)
+	}
+	return nil
 }
 
 // UpsertOrderSiteFromCSV はCSVインポート用に発注現場グループを登録・更新します
@@ -403,12 +425,15 @@ func (s *purchaseOrderService) UpsertOrderSiteFromCSV(site *model.PurchaseOrderS
 	utils.TrimStrings(&site.SiteName, &site.AssignedEmployeeID)
 	site.AssignedEmployeeID = utils.NormalizeText(site.AssignedEmployeeID)
 	if site.OrderID <= 0 {
-		return fmt.Errorf("有効な発注IDが必要です")
+		return errors.New("有効な発注IDが必要です")
 	}
 	if site.SiteName != "" {
 		site.SiteName = utils.NormalizeSymbols(site.SiteName)
 	}
-	return s.poRepo.UpsertOrderSite(nil, site)
+	if err := s.poRepo.UpsertOrderSite(nil, site); err != nil {
+		return errors.Wrapf(err, "CSV発注現場保存エラー (OrderID: %d, OrderSiteID: %d)", site.OrderID, site.OrderSiteID)
+	}
+	return nil
 }
 
 // UpsertOrderItemFromCSV はCSVインポート用に発注明細を登録・更新します
@@ -425,15 +450,18 @@ func (s *purchaseOrderService) UpsertOrderItemFromCSV(item *model.PurchaseOrderI
 		item.ItemNumber = utils.NormalizeText(item.ItemNumber)
 	}
 	if item.OrderID <= 0 || item.ItemID == "" {
-		return fmt.Errorf("発注IDおよび品目IDは必須です")
+		return errors.New("発注IDおよび品目IDは必須です")
 	}
 	if item.Quantity <= 0 {
-		return fmt.Errorf("数量は1以上で指定してください")
+		return errors.New("数量は1以上で指定してください")
 	}
 	if item.UnitPrice < 0 || item.ShippingFee < 0 {
-		return fmt.Errorf("単価・送料は0以上で指定してください")
+		return errors.New("単価・送料は0以上で指定してください")
 	}
-	return s.poRepo.UpsertOrderItem(nil, item)
+	if err := s.poRepo.UpsertOrderItem(nil, item); err != nil {
+		return errors.Wrapf(err, "CSV発注明細保存エラー (OrderID: %d, OrderItemID: %d)", item.OrderID, item.OrderItemID)
+	}
+	return nil
 }
 
 // ReceiveOrderItem 入荷登録処理（明細入荷処理 ＋ 発注ステータス更新）
@@ -445,7 +473,7 @@ func (s *purchaseOrderService) ReceiveOrderItem(orderID, orderItemID int, wareho
 	// トランザクション内で参照と更新を一貫して行う
 	tx := s.poRepo.GetDB().Begin()
 	if tx.Error != nil {
-		return fmt.Errorf("トランザクション開始エラー: %w", tx.Error)
+		return errors.Wrapf(tx.Error, "入荷処理トランザクション開始エラー (OrderID: %d)", orderID)
 	}
 	defer tx.Rollback()
 
@@ -456,7 +484,7 @@ func (s *purchaseOrderService) ReceiveOrderItem(orderID, orderItemID int, wareho
 
 	order, err := txRepo.GetOrderByID(orderID)
 	if err != nil {
-		return fmt.Errorf("発注情報の取得に失敗しました: %w", err)
+		return errors.Wrapf(err, "発注情報の取得に失敗しました (OrderID: %d)", orderID)
 	}
 	if order == nil {
 		return newPOError(ErrPurchaseOrderNotFound, fmt.Sprintf("対象の発注情報が見つかりません (ID: %d)", orderID))
@@ -492,7 +520,7 @@ func (s *purchaseOrderService) ReceiveOrderItem(orderID, orderItemID int, wareho
 
 	// (A) 明細の入荷日時を更新
 	if err := txRepo.UpdateOrderItemReceived(tx, orderItemID, now); err != nil {
-		return fmt.Errorf("明細入荷状態更新エラー: %w", err)
+		return errors.Wrapf(err, "明細入荷状態更新エラー (OrderID: %d, OrderItemID: %d)", orderID, orderItemID)
 	}
 
 	// (B) 在庫マスター＆履歴の更新（StockRepository の既存ロジックを呼出）
@@ -516,10 +544,13 @@ func (s *purchaseOrderService) ReceiveOrderItem(orderID, orderItemID int, wareho
 	}
 
 	if err := txRepo.UpdateOrderStatus(tx, orderID, newStatus); err != nil {
-		return fmt.Errorf("発注ステータス更新エラー: %w", err)
+		return errors.Wrapf(err, "発注ステータス更新エラー (OrderID: %d, Status: %s)", orderID, newStatus)
 	}
 
-	return tx.Commit().Error
+	if err := tx.Commit().Error; err != nil {
+		return errors.Wrapf(err, "入荷処理コミットエラー (OrderID: %d, OrderItemID: %d)", orderID, orderItemID)
+	}
+	return nil
 }
 
 // populateItemSnapshot は品目マスタから発注明細のスナップショット項目を補完します
@@ -532,7 +563,7 @@ func populateItemSnapshot(itemRepo repository.ItemRepository, cache map[string]*
 	if !ok {
 		fetched, err := itemRepo.GetItemByID(item.ItemID)
 		if err != nil {
-			return fmt.Errorf("品目マスタ取得エラー (ItemID: %s): %w", item.ItemID, err)
+			return errors.Wrapf(err, "品目マスタ取得エラー (ItemID: %s)", item.ItemID)
 		}
 		if fetched == nil {
 			return newPOError(ErrInvalidPurchaseOrderInput, fmt.Sprintf("指定された品目が見つかりません (品目ID: %s)", item.ItemID))
@@ -554,7 +585,7 @@ func (s *purchaseOrderService) CreateIntegratedOrder(input *model.IntegratedCrea
 		return nil, newPOError(ErrInvalidPurchaseOrderInput, "発注データが指定されていません")
 	}
 	if s.supplierService == nil || s.makerService == nil || s.itemService == nil {
-		return nil, fmt.Errorf("統合登録用のマスタサービスが初期化されていません")
+		return nil, errors.New("統合登録用のマスタサービスが初期化されていません")
 	}
 
 	utils.TrimStrings(&input.OrderDate, &input.SupplierID, &input.NewSupplierName, &input.EmployeeID, &input.Notes)
@@ -598,7 +629,7 @@ func (s *purchaseOrderService) CreateIntegratedOrder(input *model.IntegratedCrea
 
 	tx := s.poRepo.GetDB().Begin()
 	if tx.Error != nil {
-		return nil, fmt.Errorf("トランザクション開始エラー: %w", tx.Error)
+		return nil, errors.Wrap(tx.Error, "統合発注トランザクション開始エラー")
 	}
 	defer tx.Rollback()
 
@@ -644,13 +675,17 @@ func (s *purchaseOrderService) CreateIntegratedOrder(input *model.IntegratedCrea
 	}
 
 	if err := txSvc.poRepo.CreateOrder(tx, po); err != nil {
-		return nil, err
+		return nil, errors.Wrapf(err, "統合発注作成エラー (SupplierID: %s)", resolvedSupplierID)
 	}
 
 	if err := tx.Commit().Error; err != nil {
-		return nil, fmt.Errorf("コミットエラー: %w", err)
+		return nil, errors.Wrapf(err, "統合発注コミットエラー (OrderID: %d)", po.OrderID)
 	}
-	return s.poRepo.GetOrderByID(po.OrderID)
+	createdOrder, err := s.poRepo.GetOrderByID(po.OrderID)
+	if err != nil {
+		return nil, errors.Wrapf(err, "統合発注再取得エラー (OrderID: %d)", po.OrderID)
+	}
+	return createdOrder, nil
 }
 
 // CreateIntegratedBulkOrders は新規仕入先・新規メーカー・新規品目の登録と現場起点一括発注を1トランザクションで実行します
@@ -659,7 +694,7 @@ func (s *purchaseOrderService) CreateIntegratedBulkOrders(input *model.Integrate
 		return nil, newPOError(ErrInvalidPurchaseOrderInput, "一括発注データが指定されていません")
 	}
 	if s.supplierService == nil || s.makerService == nil || s.itemService == nil {
-		return nil, fmt.Errorf("統合登録用のマスタサービスが初期化されていません")
+		return nil, errors.New("統合登録用のマスタサービスが初期化されていません")
 	}
 
 	utils.TrimStrings(&input.OrderDate, &input.EmployeeID, &input.SiteName, &input.AssignedEmployeeID, &input.Notes)
@@ -688,7 +723,7 @@ func (s *purchaseOrderService) CreateIntegratedBulkOrders(input *model.Integrate
 
 	tx := s.poRepo.GetDB().Begin()
 	if tx.Error != nil {
-		return nil, fmt.Errorf("トランザクション開始エラー: %w", tx.Error)
+		return nil, errors.Wrap(tx.Error, "統合一括発注トランザクション開始エラー")
 	}
 	defer tx.Rollback()
 
@@ -737,20 +772,20 @@ func (s *purchaseOrderService) CreateIntegratedBulkOrders(input *model.Integrate
 			},
 		}
 		if err := txSvc.poRepo.CreateOrder(tx, po); err != nil {
-			return nil, fmt.Errorf("仕入先(%s)の発注作成失敗: %w", supplierID, err)
+			return nil, errors.Wrapf(err, "仕入先(%s)の発注作成失敗", supplierID)
 		}
 		createdIDs = append(createdIDs, po.OrderID)
 	}
 
 	if err := tx.Commit().Error; err != nil {
-		return nil, fmt.Errorf("コミットエラー: %w", err)
+		return nil, errors.Wrap(err, "統合一括発注コミットエラー")
 	}
 
 	results := make([]*model.PurchaseOrder, 0, len(createdIDs))
 	for _, id := range createdIDs {
 		fetched, err := s.poRepo.GetOrderByID(id)
 		if err != nil {
-			return nil, err
+			return nil, errors.Wrapf(err, "統合一括発注再取得エラー (OrderID: %d)", id)
 		}
 		if fetched != nil {
 			results = append(results, fetched)
@@ -809,14 +844,14 @@ func (s *purchaseOrderService) UpdateOrder(orderID int, input *model.PurchaseOrd
 
 	tx := s.poRepo.GetDB().Begin()
 	if tx.Error != nil {
-		return nil, fmt.Errorf("トランザクション開始エラー: %w", tx.Error)
+		return nil, errors.Wrapf(tx.Error, "発注更新トランザクション開始エラー (OrderID: %d)", orderID)
 	}
 	defer tx.Rollback()
 
 	txSvc := s.WithTx(tx).(*purchaseOrderService)
 	existing, err := txSvc.poRepo.GetOrderByID(orderID)
 	if err != nil {
-		return nil, fmt.Errorf("発注情報取得エラー: %w", err)
+		return nil, errors.Wrapf(err, "発注情報取得エラー (OrderID: %d)", orderID)
 	}
 	if existing == nil {
 		return nil, newPOError(ErrPurchaseOrderNotFound, fmt.Sprintf("対象の発注情報が見つかりません (ID: %d)", orderID))
@@ -866,12 +901,16 @@ func (s *purchaseOrderService) UpdateOrder(orderID int, input *model.PurchaseOrd
 	}
 
 	if err := txSvc.poRepo.UpdateOrder(tx, existing, input); err != nil {
-		return nil, err
+		return nil, errors.Wrapf(err, "発注更新エラー (OrderID: %d)", orderID)
 	}
 	if err := tx.Commit().Error; err != nil {
-		return nil, fmt.Errorf("コミットエラー: %w", err)
+		return nil, errors.Wrapf(err, "発注更新コミットエラー (OrderID: %d)", orderID)
 	}
-	return s.poRepo.GetOrderByID(orderID)
+	updatedOrder, err := s.poRepo.GetOrderByID(orderID)
+	if err != nil {
+		return nil, errors.Wrapf(err, "更新後の発注情報再取得エラー (OrderID: %d)", orderID)
+	}
+	return updatedOrder, nil
 }
 
 // CancelOrder は未入荷の発注をキャンセル状態（CANCELLED）に更新します
@@ -882,14 +921,14 @@ func (s *purchaseOrderService) CancelOrder(orderID int) error {
 
 	tx := s.poRepo.GetDB().Begin()
 	if tx.Error != nil {
-		return fmt.Errorf("トランザクション開始エラー: %w", tx.Error)
+		return errors.Wrapf(tx.Error, "発注キャンセルトランザクション開始エラー (OrderID: %d)", orderID)
 	}
 	defer tx.Rollback()
 
 	txSvc := s.WithTx(tx).(*purchaseOrderService)
 	existing, err := txSvc.poRepo.GetOrderByID(orderID)
 	if err != nil {
-		return fmt.Errorf("発注情報取得エラー: %w", err)
+		return errors.Wrapf(err, "発注情報取得エラー (OrderID: %d)", orderID)
 	}
 	if existing == nil {
 		return newPOError(ErrPurchaseOrderNotFound, fmt.Sprintf("対象の発注情報が見つかりません (ID: %d)", orderID))
@@ -909,9 +948,12 @@ func (s *purchaseOrderService) CancelOrder(orderID int) error {
 	}
 
 	if err := txSvc.poRepo.UpdateOrderStatus(tx, orderID, "CANCELLED"); err != nil {
-		return fmt.Errorf("発注キャンセル更新エラー: %w", err)
+		return errors.Wrapf(err, "発注キャンセル更新エラー (OrderID: %d)", orderID)
 	}
-	return tx.Commit().Error
+	if err := tx.Commit().Error; err != nil {
+		return errors.Wrapf(err, "発注キャンセルコミットエラー (OrderID: %d)", orderID)
+	}
+	return nil
 }
 
 func normalizeAndValidateOrderDate(raw string) (string, error) {
@@ -977,7 +1019,7 @@ func (s *purchaseOrderService) resolveSupplierInTx(supplierID, newSupplierName s
 
 	suppliers, err := s.supplierService.GetAllSuppliers()
 	if err != nil {
-		return "", fmt.Errorf("仕入先確認エラー: %w", err)
+		return "", errors.Wrap(err, "仕入先確認エラー")
 	}
 	targetNorm := utils.NormalizeCompanyName(cleaned)
 	if targetNorm != "" {
@@ -990,7 +1032,7 @@ func (s *purchaseOrderService) resolveSupplierInTx(supplierID, newSupplierName s
 
 	nextID, err := s.supplierService.GenerateNextSupplierID()
 	if err != nil {
-		return "", fmt.Errorf("仕入先ID採番エラー: %w", err)
+		return "", errors.Wrap(err, "仕入先ID採番エラー")
 	}
 	newSup := model.Supplier{
 		SupplierID:   nextID,

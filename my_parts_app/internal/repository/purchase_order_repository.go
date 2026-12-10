@@ -1,13 +1,13 @@
 package repository
 
 import (
-	"errors"
 	"fmt"
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/utils"
 	"strings"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -78,7 +78,7 @@ func (r *purchaseOrderRepository) CreateOrder(tx *gorm.DB, order *model.Purchase
 	}
 
 	if err := dbTx.Create(&po).Error; err != nil {
-		return fmt.Errorf("発注ヘッダー登録エラー: %w", err)
+		return errors.Wrap(err, "発注ヘッダー登録エラー")
 	}
 	order.OrderID = po.OrderID
 	order.OrderDate = po.OrderDate
@@ -101,7 +101,7 @@ func (r *purchaseOrderRepository) CreateOrder(tx *gorm.DB, order *model.Purchase
 				AssignedEmployeeID: utils.NormalizeText(site.AssignedEmployeeID),
 			}
 			if err := dbTx.Create(&pos).Error; err != nil {
-				return fmt.Errorf("発注現場登録エラー (現場名: %s): %w", site.SiteName, err)
+				return errors.Wrapf(err, "発注現場登録エラー (現場名: %s)", site.SiteName)
 			}
 			site.OrderSiteID = pos.OrderSiteID
 			site.OrderID = pos.OrderID
@@ -130,7 +130,7 @@ func (r *purchaseOrderRepository) CreateOrder(tx *gorm.DB, order *model.Purchase
 				Unit:        strings.TrimSpace(item.Unit),
 			}
 			if err := dbTx.Create(&poi).Error; err != nil {
-				return fmt.Errorf("発注明細登録エラー (ItemID: %s): %w", normalizedItemID, err)
+				return errors.Wrapf(err, "発注明細登録エラー (ItemID: %s)", normalizedItemID)
 			}
 			item.OrderItemID = poi.OrderItemID
 			item.OrderID = poi.OrderID
@@ -147,13 +147,13 @@ func (r *purchaseOrderRepository) CreateOrder(tx *gorm.DB, order *model.Purchase
 			// 仕入先取扱品目（supplier_items）を自動紐付け（既存設定は保持）
 			if r.supplierRepo != nil {
 				if err := r.supplierRepo.EnsureSupplierItem(dbTx, po.SupplierID, normalizedItemID); err != nil {
-					return fmt.Errorf("仕入先取扱紐付けエラー (ItemID: %s): %w", normalizedItemID, err)
+					return errors.Wrapf(err, "仕入先取扱紐付けエラー (ItemID: %s)", normalizedItemID)
 				}
 			}
 
 			// 単価履歴（item_prices）更新（すでに utils.ParseToDate を利用中）
 			if err := r.updateItemPrice(dbTx, po.SupplierID, normalizedItemID, item.UnitPrice, normalizedOrderDate); err != nil {
-				return fmt.Errorf("単価更新エラー (ItemID: %s): %w", normalizedItemID, err)
+				return errors.Wrapf(err, "単価更新エラー (ItemID: %s)", normalizedItemID)
 			}
 		}
 	}
@@ -172,7 +172,7 @@ func (r *purchaseOrderRepository) UpdateOrder(tx *gorm.DB, existingOrder *model.
 
 	var existingItems []model.PurchaseOrderItem
 	if err := dbTx.Where("order_id = ?", existingOrder.OrderID).Find(&existingItems).Error; err != nil {
-		return fmt.Errorf("既存明細取得エラー: %w", err)
+		return errors.Wrapf(err, "既存明細取得エラー (OrderID: %d)", existingOrder.OrderID)
 	}
 	existingByID := make(map[int]model.PurchaseOrderItem, len(existingItems))
 	for _, it := range existingItems {
@@ -200,10 +200,10 @@ func (r *purchaseOrderRepository) UpdateOrder(tx *gorm.DB, existingOrder *model.
 					"updated_at":           now,
 				})
 			if res.Error != nil {
-				return fmt.Errorf("発注現場更新エラー: %w", res.Error)
+				return errors.Wrapf(res.Error, "発注現場更新エラー (OrderSiteID: %d)", site.OrderSiteID)
 			}
 			if res.RowsAffected == 0 {
-				return fmt.Errorf("指定された現場グループが見つかりません (OrderSiteID: %d)", site.OrderSiteID)
+				return errors.Errorf("指定された現場グループが見つかりません (OrderSiteID: %d)", site.OrderSiteID)
 			}
 			idCopy := site.OrderSiteID
 			siteIDPtr = &idCopy
@@ -214,7 +214,7 @@ func (r *purchaseOrderRepository) UpdateOrder(tx *gorm.DB, existingOrder *model.
 				AssignedEmployeeID: normalizedAssignedEmp,
 			}
 			if err := dbTx.Create(&pos).Error; err != nil {
-				return fmt.Errorf("発注現場追加エラー: %w", err)
+				return errors.Wrapf(err, "発注現場追加エラー (OrderID: %d, SiteName: %s)", existingOrder.OrderID, normalizedSiteName)
 			}
 			site.OrderSiteID = pos.OrderSiteID
 			idCopy := pos.OrderSiteID
@@ -229,7 +229,7 @@ func (r *purchaseOrderRepository) UpdateOrder(tx *gorm.DB, existingOrder *model.
 			if item.OrderItemID > 0 {
 				prev, ok := existingByID[item.OrderItemID]
 				if !ok {
-					return fmt.Errorf("指定された明細IDが対象の発注に存在しません (OrderItemID: %d)", item.OrderItemID)
+					return errors.Errorf("指定された明細IDが対象の発注に存在しません (OrderItemID: %d)", item.OrderItemID)
 				}
 				keptIDs[item.OrderItemID] = true
 
@@ -240,7 +240,7 @@ func (r *purchaseOrderRepository) UpdateOrder(tx *gorm.DB, existingOrder *model.
 							"item_notes": trimmedNotes,
 							"updated_at": now,
 						}).Error; err != nil {
-						return fmt.Errorf("入荷済明細備考更新エラー: %w", err)
+						return errors.Wrapf(err, "入荷済明細備考更新エラー (OrderItemID: %d)", item.OrderItemID)
 					}
 					totalShippingFee += prev.ShippingFee
 					totalCount++
@@ -263,7 +263,7 @@ func (r *purchaseOrderRepository) UpdateOrder(tx *gorm.DB, existingOrder *model.
 						"unit":          strings.TrimSpace(item.Unit),
 						"updated_at":    now,
 					}).Error; err != nil {
-					return fmt.Errorf("発注明細更新エラー (OrderItemID: %d): %w", item.OrderItemID, err)
+					return errors.Wrapf(err, "発注明細更新エラー (OrderItemID: %d)", item.OrderItemID)
 				}
 				totalShippingFee += item.ShippingFee
 				totalCount++
@@ -282,7 +282,7 @@ func (r *purchaseOrderRepository) UpdateOrder(tx *gorm.DB, existingOrder *model.
 					Unit:        strings.TrimSpace(item.Unit),
 				}
 				if err := dbTx.Create(&poi).Error; err != nil {
-					return fmt.Errorf("発注明細追加エラー (ItemID: %s): %w", normalizedItemID, err)
+					return errors.Wrapf(err, "発注明細追加エラー (ItemID: %s)", normalizedItemID)
 				}
 				item.OrderItemID = poi.OrderItemID
 				totalShippingFee += poi.ShippingFee
@@ -291,11 +291,11 @@ func (r *purchaseOrderRepository) UpdateOrder(tx *gorm.DB, existingOrder *model.
 
 			if r.supplierRepo != nil {
 				if err := r.supplierRepo.EnsureSupplierItem(dbTx, existingOrder.SupplierID, normalizedItemID); err != nil {
-					return fmt.Errorf("仕入先取扱紐付けエラー (ItemID: %s): %w", normalizedItemID, err)
+					return errors.Wrapf(err, "仕入先取扱紐付けエラー (ItemID: %s)", normalizedItemID)
 				}
 			}
 			if err := r.updateItemPrice(dbTx, existingOrder.SupplierID, normalizedItemID, item.UnitPrice, normalizedOrderDate); err != nil {
-				return fmt.Errorf("単価更新エラー (ItemID: %s): %w", normalizedItemID, err)
+				return errors.Wrapf(err, "単価更新エラー (ItemID: %s)", normalizedItemID)
 			}
 		}
 	}
@@ -304,11 +304,11 @@ func (r *purchaseOrderRepository) UpdateOrder(tx *gorm.DB, existingOrder *model.
 	for _, prev := range existingItems {
 		if !keptIDs[prev.OrderItemID] {
 			if prev.ReceivedAt != nil {
-				return fmt.Errorf("入荷済みの明細は削除できません (OrderItemID: %d)", prev.OrderItemID)
+				return errors.Errorf("入荷済みの明細は削除できません (OrderItemID: %d)", prev.OrderItemID)
 			}
 			if err := dbTx.Where("order_item_id = ? AND order_id = ? AND received_at IS NULL", prev.OrderItemID, existingOrder.OrderID).
 				Delete(&model.PurchaseOrderItem{}).Error; err != nil {
-				return fmt.Errorf("発注明細削除エラー (OrderItemID: %d): %w", prev.OrderItemID, err)
+				return errors.Wrapf(err, "発注明細削除エラー (OrderItemID: %d)", prev.OrderItemID)
 			}
 		}
 	}
@@ -321,7 +321,7 @@ func (r *purchaseOrderRepository) UpdateOrder(tx *gorm.DB, existingOrder *model.
 		 )`,
 		existingOrder.OrderID, existingOrder.OrderID,
 	).Error; err != nil {
-		return fmt.Errorf("空現場グループ整理エラー: %w", err)
+		return errors.Wrapf(err, "空現場グループ整理エラー (OrderID: %d)", existingOrder.OrderID)
 	}
 
 	newStatus := "ORDERED"
@@ -340,7 +340,7 @@ func (r *purchaseOrderRepository) UpdateOrder(tx *gorm.DB, existingOrder *model.
 			"status":       newStatus,
 			"updated_at":   now,
 		}).Error; err != nil {
-		return fmt.Errorf("発注ヘッダー更新エラー: %w", err)
+		return errors.Wrapf(err, "発注ヘッダー更新エラー (OrderID: %d)", existingOrder.OrderID)
 	}
 
 	return nil
@@ -363,7 +363,7 @@ func (r *purchaseOrderRepository) GetOrderByID(orderID int) (*model.PurchaseOrde
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrapf(err, "発注ヘッダー取得エラー (OrderID: %d)", orderID)
 	}
 
 	// 2. 現場グループ一覧取得
@@ -378,7 +378,7 @@ func (r *purchaseOrderRepository) GetOrderByID(orderID int) (*model.PurchaseOrde
 		Scan(&sites).Error
 
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrapf(err, "発注現場一覧取得エラー (OrderID: %d)", orderID)
 	}
 
 	// 3. 各現場ごとの明細取得
@@ -398,7 +398,7 @@ func (r *purchaseOrderRepository) GetOrderByID(orderID int) (*model.PurchaseOrde
 			Scan(&items).Error
 
 		if err != nil {
-			return nil, err
+			return nil, errors.Wrapf(err, "現場別発注明細取得エラー (OrderID: %d, OrderSiteID: %d)", orderID, sites[i].OrderSiteID)
 		}
 		sites[i].Items = items
 	}
@@ -418,7 +418,7 @@ func (r *purchaseOrderRepository) GetOrderByID(orderID int) (*model.PurchaseOrde
 		Order("poi.order_item_id ASC").
 		Scan(&unassignedItems).Error
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrapf(err, "在庫補充発注明細取得エラー (OrderID: %d)", orderID)
 	}
 
 	if len(unassignedItems) > 0 {
@@ -453,7 +453,7 @@ func (r *purchaseOrderRepository) GetAllOrders() ([]model.PurchaseOrder, error) 
 		Order("po.order_id DESC").
 		Scan(&orders).Error
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "全発注取得エラー")
 	}
 	return orders, nil
 }
@@ -475,7 +475,7 @@ func (r *purchaseOrderRepository) GetAllOrderSites() ([]model.PurchaseOrderSite,
 		Order("pos.order_id DESC, pos.order_site_id ASC").
 		Scan(&sites).Error
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "全発注現場グループ取得エラー")
 	}
 	return sites, nil
 }
@@ -506,7 +506,7 @@ func (r *purchaseOrderRepository) GetAllOrderItems() ([]model.PurchaseOrderItem,
 		Order("poi.order_id DESC, poi.order_item_id ASC").
 		Scan(&items).Error
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "全発注明細取得エラー")
 	}
 	return items, nil
 }
@@ -523,10 +523,10 @@ func (r *purchaseOrderRepository) UpdateOrderItemReceived(tx *gorm.DB, orderItem
 			"updated_at":  time.Now(),
 		})
 	if res.Error != nil {
-		return res.Error
+		return errors.Wrapf(res.Error, "明細入荷日時更新エラー (OrderItemID: %d)", orderItemID)
 	}
 	if res.RowsAffected == 0 {
-		return fmt.Errorf("指定された明細はすでに入荷処理済みか存在しません")
+		return errors.Errorf("指定された明細はすでに入荷処理済みか存在しません (OrderItemID: %d)", orderItemID)
 	}
 	return nil
 }
@@ -537,12 +537,15 @@ func (r *purchaseOrderRepository) UpdateOrderStatus(tx *gorm.DB, orderID int, st
 		dbTx = r.db
 	}
 
-	return dbTx.Model(&model.PurchaseOrder{}).
+	if err := dbTx.Model(&model.PurchaseOrder{}).
 		Where("order_id = ?", orderID).
 		Updates(map[string]interface{}{
 			"status":     status,
 			"updated_at": time.Now(),
-		}).Error
+		}).Error; err != nil {
+		return errors.Wrapf(err, "発注ステータス更新エラー (OrderID: %d, Status: %s)", orderID, status)
+	}
+	return nil
 }
 
 // 発注時に item_prices（単価履歴）のデータのみ更新・保存します
@@ -573,7 +576,7 @@ func (r *purchaseOrderRepository) UpsertOrder(tx *gorm.DB, order *model.Purchase
 		if updatedAt.IsZero() {
 			updatedAt = time.Now()
 		}
-		return dbTx.Clauses(clause.OnConflict{
+		if err := dbTx.Clauses(clause.OnConflict{
 			Columns: []clause.Column{{Name: "order_id"}},
 			DoUpdates: clause.Assignments(map[string]interface{}{
 				"order_date":   order.OrderDate,
@@ -584,9 +587,15 @@ func (r *purchaseOrderRepository) UpsertOrder(tx *gorm.DB, order *model.Purchase
 				"notes":        order.Notes,
 				"updated_at":   updatedAt,
 			}),
-		}).Create(order).Error
+		}).Create(order).Error; err != nil {
+			return errors.Wrapf(err, "発注ヘッダーUpsertエラー (OrderID: %d)", order.OrderID)
+		}
+		return nil
 	}
-	return dbTx.Create(order).Error
+	if err := dbTx.Create(order).Error; err != nil {
+		return errors.Wrap(err, "発注ヘッダー作成エラー")
+	}
+	return nil
 }
 
 func (r *purchaseOrderRepository) UpsertOrderSite(tx *gorm.DB, site *model.PurchaseOrderSite) error {
@@ -599,7 +608,7 @@ func (r *purchaseOrderRepository) UpsertOrderSite(tx *gorm.DB, site *model.Purch
 		if updatedAt.IsZero() {
 			updatedAt = time.Now()
 		}
-		return dbTx.Clauses(clause.OnConflict{
+		if err := dbTx.Clauses(clause.OnConflict{
 			Columns: []clause.Column{{Name: "order_site_id"}},
 			DoUpdates: clause.Assignments(map[string]interface{}{
 				"order_id":             site.OrderID,
@@ -607,9 +616,15 @@ func (r *purchaseOrderRepository) UpsertOrderSite(tx *gorm.DB, site *model.Purch
 				"assigned_employee_id": site.AssignedEmployeeID,
 				"updated_at":           updatedAt,
 			}),
-		}).Create(site).Error
+		}).Create(site).Error; err != nil {
+			return errors.Wrapf(err, "発注現場Upsertエラー (OrderSiteID: %d)", site.OrderSiteID)
+		}
+		return nil
 	}
-	return dbTx.Create(site).Error
+	if err := dbTx.Create(site).Error; err != nil {
+		return errors.Wrapf(err, "発注現場作成エラー (OrderID: %d)", site.OrderID)
+	}
+	return nil
 }
 
 func (r *purchaseOrderRepository) UpsertOrderItem(tx *gorm.DB, item *model.PurchaseOrderItem) error {
@@ -646,10 +661,16 @@ func (r *purchaseOrderRepository) UpsertOrderItem(tx *gorm.DB, item *model.Purch
 		if item.Unit != "" {
 			updates["unit"] = item.Unit
 		}
-		return dbTx.Clauses(clause.OnConflict{
+		if err := dbTx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "order_item_id"}},
 			DoUpdates: clause.Assignments(updates),
-		}).Create(item).Error
+		}).Create(item).Error; err != nil {
+			return errors.Wrapf(err, "発注明細Upsertエラー (OrderItemID: %d)", item.OrderItemID)
+		}
+		return nil
 	}
-	return dbTx.Create(item).Error
+	if err := dbTx.Create(item).Error; err != nil {
+		return errors.Wrapf(err, "発注明細作成エラー (OrderID: %d, ItemID: %s)", item.OrderID, item.ItemID)
+	}
+	return nil
 }

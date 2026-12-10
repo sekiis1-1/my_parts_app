@@ -3,6 +3,7 @@ package repository
 import (
 	"my_parts_app/internal/model"
 
+	"github.com/cockroachdb/errors"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -37,54 +38,73 @@ func (r *categoryRepository) WithTx(tx *gorm.DB) CategoryRepository {
 }
 
 func (r *categoryRepository) UpsertCategory(c *model.Category) error {
-	return r.db.Clauses(clause.OnConflict{
+	if err := r.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "category_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"category_name"}),
-	}).Create(c).Error
+	}).Create(c).Error; err != nil {
+		return errors.Wrapf(err, "カテゴリ登録・更新エラー (CategoryID: %s)", c.CategoryID)
+	}
+	return nil
 }
 
 func (r *categoryRepository) GetAllCategories() ([]model.Category, error) {
 	var list []model.Category
-	err := r.db.Order("category_id ASC").Find(&list).Error
-	return list, err
+	if err := r.db.Order("category_id ASC").Find(&list).Error; err != nil {
+		return nil, errors.Wrap(err, "全カテゴリ取得エラー")
+	}
+	return list, nil
 }
 
 func (r *categoryRepository) UpsertSubCategory(sub *model.SubCategory) error {
-	return r.db.Clauses(clause.OnConflict{
+	if err := r.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "sub_category_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"category_id", "sub_category_name"}),
-	}).Create(sub).Error
+	}).Create(sub).Error; err != nil {
+		return errors.Wrapf(err, "中分類登録・更新エラー (SubCategoryID: %s)", sub.SubCategoryID)
+	}
+	return nil
 }
 
 func (r *categoryRepository) GetSubCategoriesByCategoryID(categoryID string) ([]model.SubCategory, error) {
 	var list []model.SubCategory
-	err := r.db.Where("category_id = ?", categoryID).Order("sub_category_id ASC").Find(&list).Error
-	return list, err
+	if err := r.db.Where("category_id = ?", categoryID).Order("sub_category_id ASC").Find(&list).Error; err != nil {
+		return nil, errors.Wrapf(err, "中分類取得エラー (CategoryID: %s)", categoryID)
+	}
+	return list, nil
 }
 
 func (r *categoryRepository) GetAllSubCategories() ([]model.SubCategory, error) {
 	var list []model.SubCategory
-	err := r.db.Order("sub_category_id ASC").Find(&list).Error
-	return list, err
+	if err := r.db.Order("sub_category_id ASC").Find(&list).Error; err != nil {
+		return nil, errors.Wrap(err, "全中分類取得エラー")
+	}
+	return list, nil
 }
 
 func (r *categoryRepository) UpsertSmallCategory(small *model.SmallCategory) error {
-	return r.db.Clauses(clause.OnConflict{
+	if err := r.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "small_category_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"sub_category_id", "small_category_name", "sort_num", "notes"}),
-	}).Create(small).Error
+	}).Create(small).Error; err != nil {
+		return errors.Wrapf(err, "小分類登録・更新エラー (SmallCategoryID: %s)", small.SmallCategoryID)
+	}
+	return nil
 }
 
 func (r *categoryRepository) GetSmallCategoriesBySubCategoryID(subCategoryID string) ([]model.SmallCategory, error) {
 	var list []model.SmallCategory
-	err := r.db.Where("sub_category_id = ?", subCategoryID).
+	if err := r.db.Where("sub_category_id = ?", subCategoryID).
 		Order("sort_num ASC, small_category_id ASC").
-		Find(&list).Error
-	return list, err
+		Find(&list).Error; err != nil {
+		return nil, errors.Wrapf(err, "小分類取得エラー (SubCategoryID: %s)", subCategoryID)
+	}
+	return list, nil
 }
 
 func (r *categoryRepository) GetAllSmallCategories() ([]model.SmallCategory, error) {
 	var list []model.SmallCategory
-	err := r.db.Order("sort_num ASC, small_category_id ASC").Find(&list).Error
-	return list, err
+	if err := r.db.Order("sort_num ASC, small_category_id ASC").Find(&list).Error; err != nil {
+		return nil, errors.Wrap(err, "全小分類取得エラー")
+	}
+	return list, nil
 }

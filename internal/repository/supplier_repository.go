@@ -4,6 +4,7 @@ import (
 	"my_parts_app/internal/model"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -41,23 +42,31 @@ func (r *supplierRepository) WithTx(tx *gorm.DB) SupplierRepository {
 }
 
 func (r *supplierRepository) UpsertSupplier(s *model.Supplier) error {
-	return r.db.Clauses(clause.OnConflict{
+	if err := r.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "supplier_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"supplier_name", "contact_person", "phone", "email", "notes"}),
-	}).Create(s).Error
+	}).Create(s).Error; err != nil {
+		return errors.Wrapf(err, "仕入先登録・更新エラー (SupplierID: %s)", s.SupplierID)
+	}
+	return nil
 }
 
 func (r *supplierRepository) GetAllSuppliers() ([]model.Supplier, error) {
 	var list []model.Supplier
-	err := r.db.Order("supplier_id ASC").Find(&list).Error
-	return list, err
+	if err := r.db.Order("supplier_id ASC").Find(&list).Error; err != nil {
+		return nil, errors.Wrap(err, "全仕入先取得エラー")
+	}
+	return list, nil
 }
 
 func (r *supplierRepository) UpsertSupplierItem(si *model.SupplierItem) error {
-	return r.db.Clauses(clause.OnConflict{
+	if err := r.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "supplier_id"}, {Name: "item_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"supplier_item_number", "lead_time_days", "min_order_qty", "packing_unit_qty", "is_primary"}),
-	}).Create(si).Error
+	}).Create(si).Error; err != nil {
+		return errors.Wrapf(err, "仕入先取扱品目登録・更新エラー (SupplierID: %s, ItemID: %s)", si.SupplierID, si.ItemID)
+	}
+	return nil
 }
 
 // EnsureSupplierItem は指定した仕入先・品目の紐付けが存在しない場合のみ初期登録します（既存設定は上書きしません）
@@ -76,10 +85,13 @@ func (r *supplierRepository) EnsureSupplierItem(tx *gorm.DB, supplierID, itemID 
 		PackingUnitQty: 1,
 		IsPrimary:      false,
 	}
-	return dbTx.Clauses(clause.OnConflict{
+	if err := dbTx.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "supplier_id"}, {Name: "item_id"}},
 		DoNothing: true,
-	}).Create(&si).Error
+	}).Create(&si).Error; err != nil {
+		return errors.Wrapf(err, "仕入先取扱品目初期登録エラー (SupplierID: %s, ItemID: %s)", supplierID, itemID)
+	}
+	return nil
 }
 
 // start_date が同日の場合でも price_id が最大のものを一意に特定するサブクエリ
@@ -97,7 +109,7 @@ const subqueryLatestPrice = `(
 
 func (r *supplierRepository) GetSupplierItemsBySupplierID(supplierID string) ([]model.SupplierItem, error) {
 	var list []model.SupplierItem
-	err := r.db.Table("supplier_items si").
+	if err := r.db.Table("supplier_items si").
 		Select(`
 			si.supplier_id,
 			si.item_id,
@@ -111,14 +123,16 @@ func (r *supplierRepository) GetSupplierItemsBySupplierID(supplierID string) ([]
 		Joins("LEFT JOIN "+subqueryLatestPrice+" ON si.supplier_id = ip.supplier_id AND si.item_id = ip.item_id").
 		Where("si.supplier_id = ?", supplierID).
 		Order("si.item_id ASC").
-		Scan(&list).Error
+		Scan(&list).Error; err != nil {
+		return nil, errors.Wrapf(err, "仕入先別取扱品目取得エラー (SupplierID: %s)", supplierID)
+	}
 
-	return list, err
+	return list, nil
 }
 
 func (r *supplierRepository) GetSupplierItemsByItemID(itemID string) ([]model.SupplierItem, error) {
 	var list []model.SupplierItem
-	err := r.db.Table("supplier_items si").
+	if err := r.db.Table("supplier_items si").
 		Select(`
 			si.supplier_id,
 			si.item_id,
@@ -132,9 +146,11 @@ func (r *supplierRepository) GetSupplierItemsByItemID(itemID string) ([]model.Su
 		Joins("LEFT JOIN "+subqueryLatestPrice+" ON si.supplier_id = ip.supplier_id AND si.item_id = ip.item_id").
 		Where("si.item_id = ?", itemID).
 		Order("si.supplier_id ASC").
-		Scan(&list).Error
+		Scan(&list).Error; err != nil {
+		return nil, errors.Wrapf(err, "品目別取扱仕入先取得エラー (ItemID: %s)", itemID)
+	}
 
-	return list, err
+	return list, nil
 }
 
 func (r *supplierRepository) AddItemPrice(tx *gorm.DB, ip *model.ItemPrice) error {
@@ -167,10 +183,13 @@ func (r *supplierRepository) AddItemPrice(tx *gorm.DB, ip *model.ItemPrice) erro
 			if !ip.UpdatedAt.IsZero() {
 				updates["updated_at"] = ip.UpdatedAt
 			}
-			return dbTx.Model(&existingByID).Updates(updates).Error
+			if err := dbTx.Model(&existingByID).Updates(updates).Error; err != nil {
+				return errors.Wrapf(err, "単価履歴更新エラー (PriceID: %d)", ip.PriceID)
+			}
+			return nil
 		}
-		if errByID != gorm.ErrRecordNotFound {
-			return errByID
+		if !errors.Is(errByID, gorm.ErrRecordNotFound) {
+			return errors.Wrapf(errByID, "単価履歴存在確認エラー (PriceID: %d)", ip.PriceID)
 		}
 	}
 
@@ -179,6 +198,9 @@ func (r *supplierRepository) AddItemPrice(tx *gorm.DB, ip *model.ItemPrice) erro
 	err := dbTx.Where("supplier_id = ? AND item_id = ?", ip.SupplierID, ip.ItemID).
 		Order("start_date DESC, price_id DESC").
 		First(&latest).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return errors.Wrapf(err, "直近単価履歴取得エラー (SupplierID: %s, ItemID: %s)", ip.SupplierID, ip.ItemID)
+	}
 
 	// 2. 直近のレコードが存在し、かつ「今回の価格が直近の価格と全く同じ」場合
 	if err == nil && latest.PurchasePrice == ip.PurchasePrice {
@@ -190,14 +212,23 @@ func (r *supplierRepository) AddItemPrice(tx *gorm.DB, ip *model.ItemPrice) erro
 
 		// 該当レコードを更新 (GORMの autoUpdateTime により updated_at も自動で現在日時に更新されます)
 		if len(updates) > 0 {
-			return dbTx.Model(&latest).Updates(updates).Error
+			if err := dbTx.Model(&latest).Updates(updates).Error; err != nil {
+				return errors.Wrapf(err, "単価履歴更新日時更新エラー (PriceID: %d, SupplierID: %s, ItemID: %s)", latest.PriceID, ip.SupplierID, ip.ItemID)
+			}
+			return nil
 		}
 		// 更新する項目が特にない場合でも、updated_at だけ強制的に更新したい場合は以下のように記述できます
-		return dbTx.Model(&latest).Update("updated_at", time.Now()).Error
+		if err := dbTx.Model(&latest).Update("updated_at", time.Now()).Error; err != nil {
+			return errors.Wrapf(err, "単価履歴更新日時更新エラー (PriceID: %d, SupplierID: %s, ItemID: %s)", latest.PriceID, ip.SupplierID, ip.ItemID)
+		}
+		return nil
 	}
 
 	// 3. 履歴がまだない、または価格が前回から変更（値上げ・値下げ）された場合は新規作成
-	return dbTx.Create(ip).Error
+	if err := dbTx.Create(ip).Error; err != nil {
+		return errors.Wrapf(err, "単価履歴作成エラー (SupplierID: %s, ItemID: %s)", ip.SupplierID, ip.ItemID)
+	}
+	return nil
 }
 
 // UpsertItemPriceFromCSV はCSVインポート用に price_id を主キーとして単価履歴を登録・更新します
@@ -214,7 +245,7 @@ func (r *supplierRepository) UpsertItemPriceFromCSV(ip *model.ItemPrice) error {
 		updatedAt = time.Now()
 	}
 
-	return r.db.Clauses(clause.OnConflict{
+	if err := r.db.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "price_id"}},
 		DoUpdates: clause.Assignments(map[string]interface{}{
 			"supplier_id":     ip.SupplierID,
@@ -224,20 +255,25 @@ func (r *supplierRepository) UpsertItemPriceFromCSV(ip *model.ItemPrice) error {
 			"revision_reason": ip.RevisionReason,
 			"updated_at":      updatedAt,
 		}),
-	}).Create(ip).Error
+	}).Create(ip).Error; err != nil {
+		return errors.Wrapf(err, "CSV単価履歴登録・更新エラー (PriceID: %d, SupplierID: %s, ItemID: %s)", ip.PriceID, ip.SupplierID, ip.ItemID)
+	}
+	return nil
 }
 
 func (r *supplierRepository) GetPriceHistory(supplierID, itemID string) ([]model.ItemPrice, error) {
 	var list []model.ItemPrice
-	err := r.db.Where("supplier_id = ? AND item_id = ?", supplierID, itemID).
+	if err := r.db.Where("supplier_id = ? AND item_id = ?", supplierID, itemID).
 		Order("start_date DESC, price_id DESC").
-		Find(&list).Error
-	return list, err
+		Find(&list).Error; err != nil {
+		return nil, errors.Wrapf(err, "単価履歴取得エラー (SupplierID: %s, ItemID: %s)", supplierID, itemID)
+	}
+	return list, nil
 }
 
 func (r *supplierRepository) GetAllSupplierItems() ([]model.SupplierItem, error) {
 	var list []model.SupplierItem
-	err := r.db.Table("supplier_items si").
+	if err := r.db.Table("supplier_items si").
 		Select(`
 			si.supplier_id,
 			si.item_id,
@@ -250,13 +286,17 @@ func (r *supplierRepository) GetAllSupplierItems() ([]model.SupplierItem, error)
 		`).
 		Joins("LEFT JOIN " + subqueryLatestPrice + " ON si.supplier_id = ip.supplier_id AND si.item_id = ip.item_id").
 		Order("si.supplier_id ASC, si.item_id ASC").
-		Scan(&list).Error
+		Scan(&list).Error; err != nil {
+		return nil, errors.Wrap(err, "全仕入先取扱品目取得エラー")
+	}
 
-	return list, err
+	return list, nil
 }
 
 func (r *supplierRepository) GetAllItemPrices() ([]model.ItemPrice, error) {
 	var list []model.ItemPrice
-	err := r.db.Order("item_id ASC, supplier_id ASC, start_date DESC").Find(&list).Error
-	return list, err
+	if err := r.db.Order("item_id ASC, supplier_id ASC, start_date DESC").Find(&list).Error; err != nil {
+		return nil, errors.Wrap(err, "全単価履歴取得エラー")
+	}
+	return list, nil
 }

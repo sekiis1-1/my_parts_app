@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/cockroachdb/errors"
 	"gorm.io/gorm"
 )
 
@@ -42,7 +43,7 @@ func (s *makerService) UpsertMaker(maker *model.Maker) error {
 	utils.TrimStrings(&maker.MakerID, &maker.MakerName)
 
 	if maker.MakerName == "" {
-		return fmt.Errorf("メーカー名は必須です")
+		return errors.New("メーカー名は必須です")
 	}
 
 	// メーカー名の記号やスペースを正規化
@@ -51,7 +52,7 @@ func (s *makerService) UpsertMaker(maker *model.Maker) error {
 	if maker.MakerID == "" {
 		nextID, err := s.GenerateNextMakerID()
 		if err != nil {
-			return err
+			return errors.Wrap(err, "メーカー採番エラー")
 		}
 		maker.MakerID = nextID
 	} else {
@@ -60,7 +61,7 @@ func (s *makerService) UpsertMaker(maker *model.Maker) error {
 	}
 	existingMakers, err := s.repo.GetAllMakers()
 	if err != nil {
-		return fmt.Errorf("メーカー重複確認エラー: %w", err)
+		return errors.Wrap(err, "メーカー重複確認エラー")
 	}
 	targetNorm := utils.NormalizeCompanyName(maker.MakerName)
 	if targetNorm != "" {
@@ -73,17 +74,24 @@ func (s *makerService) UpsertMaker(maker *model.Maker) error {
 			}
 		}
 	}
-	return s.repo.UpsertMaker(maker)
+	if err := s.repo.UpsertMaker(maker); err != nil {
+		return errors.Wrapf(err, "メーカー保存エラー (MakerID: %s)", maker.MakerID)
+	}
+	return nil
 }
 
 func (s *makerService) GetAllMakers() ([]model.Maker, error) {
-	return s.repo.GetAllMakers()
+	list, err := s.repo.GetAllMakers()
+	if err != nil {
+		return nil, errors.Wrap(err, "メーカー一覧取得エラー")
+	}
+	return list, nil
 }
 
 func (s *makerService) GenerateNextMakerID() (string, error) {
 	makers, err := s.repo.GetAllMakers()
 	if err != nil {
-		return "", err
+		return "", errors.Wrap(err, "採番用メーカー一覧取得エラー")
 	}
 	maxSeq := 0
 	for _, m := range makers {
@@ -110,7 +118,7 @@ func (s *makerService) ValidateAndGetMakerName(rawName string) (string, error) {
 
 	makers, err := s.repo.GetAllMakers()
 	if err != nil {
-		return "", err
+		return "", errors.Wrap(err, "メーカー検証用一覧取得エラー")
 	}
 
 	// 3. 一致するメーカーが存在する場合は、マスタ上の正式な maker_name を返却
@@ -125,7 +133,7 @@ func (s *makerService) ValidateAndGetMakerName(rawName string) (string, error) {
 	// 4. 一致しない場合：新規メーカーとして自動追加登録し、その名称を返却
 	nextID, err := s.GenerateNextMakerID()
 	if err != nil {
-		return "", fmt.Errorf("メーカー採番エラー: %w", err)
+		return "", errors.Wrap(err, "メーカー採番エラー")
 	}
 
 	newMaker := model.Maker{
@@ -134,7 +142,7 @@ func (s *makerService) ValidateAndGetMakerName(rawName string) (string, error) {
 	}
 
 	if err := s.repo.UpsertMaker(&newMaker); err != nil {
-		return "", fmt.Errorf("新規メーカー自動登録エラー: %w", err)
+		return "", errors.Wrapf(err, "新規メーカー自動登録エラー (MakerID: %s)", nextID)
 	}
 
 	return newMaker.MakerName, nil

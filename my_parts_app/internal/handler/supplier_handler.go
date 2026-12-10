@@ -25,7 +25,7 @@ func (h *SupplierHandler) HandleSuppliers(w http.ResponseWriter, r *http.Request
 	case http.MethodGet:
 		list, err := h.service.GetAllSuppliers()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeInternalServerError(w, r, err)
 			return
 		}
 		json.NewEncoder(w).Encode(list)
@@ -57,7 +57,7 @@ func (h *SupplierHandler) HandleSupplierItems(w http.ResponseWriter, r *http.Req
 		if supplierID != "" {
 			list, err := h.service.GetSupplierItemsBySupplierID(supplierID)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				writeInternalServerError(w, r, err)
 				return
 			}
 			json.NewEncoder(w).Encode(list)
@@ -67,7 +67,7 @@ func (h *SupplierHandler) HandleSupplierItems(w http.ResponseWriter, r *http.Req
 		if itemID != "" {
 			list, err := h.service.GetSupplierItemsByItemID(itemID)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				writeInternalServerError(w, r, err)
 				return
 			}
 			json.NewEncoder(w).Encode(list)
@@ -77,7 +77,7 @@ func (h *SupplierHandler) HandleSupplierItems(w http.ResponseWriter, r *http.Req
 		// ★ 修正: パラメータ未指定の場合は全件取得 (GetAllSupplierItems)
 		list, err := h.service.GetAllSupplierItems()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeInternalServerError(w, r, err)
 			return
 		}
 		json.NewEncoder(w).Encode(list)
@@ -121,7 +121,7 @@ func (h *SupplierHandler) HandlePriceHistory(w http.ResponseWriter, r *http.Requ
 		// ★ 修正: パラメータが未指定の場合は全件取得 (GetAllItemPrices)
 		list, err := h.service.GetAllItemPrices()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeInternalServerError(w, r, err)
 			return
 		}
 		json.NewEncoder(w).Encode(list)

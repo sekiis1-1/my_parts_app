@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -20,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/cockroachdb/errors"
 	"gorm.io/gorm"
 )
 
@@ -111,7 +111,7 @@ func parseCSVRecords(rawBytes []byte) ([]string, [][]string, error) {
 
 	// UTF-8 妥当性検証（Shift-JIS 等による文字化け登録を防止）
 	if !utf8.Valid(content) {
-		return nil, nil, fmt.Errorf("UTF-8 以外の文字コード（Shift-JIS 等）のファイルは取り込めません。UTF-8 で保存し直してください")
+		return nil, nil, errors.New("UTF-8 以外の文字コード（Shift-JIS 等）のファイルは取り込めません。UTF-8 で保存し直してください")
 	}
 
 	reader := csv.NewReader(bytes.NewReader(content))
@@ -120,7 +120,7 @@ func parseCSVRecords(rawBytes []byte) ([]string, [][]string, error) {
 
 	records, err := reader.ReadAll()
 	if err != nil {
-		return nil, nil, fmt.Errorf("CSV解析エラー: %w", err)
+		return nil, nil, errors.Wrap(err, "CSV解析エラー")
 	}
 	if len(records) <= 1 {
 		return nil, nil, nil
@@ -155,7 +155,7 @@ func (h *CsvHandler) dispatchImport(targetType string, header []string, dataRows
 	case "purchase_order_items":
 		return h.importPurchaseOrderItems(header, dataRows)
 	default:
-		return nil, fmt.Errorf("指定されたデータ種別のインポートは未対応です: %s", targetType)
+		return nil, errors.Errorf("指定されたデータ種別のインポートは未対応です: %s", targetType)
 	}
 }
 
@@ -175,7 +175,7 @@ func (h *CsvHandler) executeImport(targetType string, header []string, dataRows 
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrapf(err, "CSVインポートトランザクションエラー (type: %s)", targetType)
 	}
 	return result, nil
 }
@@ -184,12 +184,12 @@ func (h *CsvHandler) executeImport(targetType string, header []string, dataRows 
 func (h *CsvHandler) ImportFromFile(targetType string, filePath string) error {
 	rawBytes, err := os.ReadFile(filePath)
 	if err != nil {
-		return fmt.Errorf("CSVファイル読み込み失敗 (%s): %w", filePath, err)
+		return errors.Wrapf(err, "CSVファイル読み込み失敗 (%s)", filePath)
 	}
 
 	header, dataRows, err := parseCSVRecords(rawBytes)
 	if err != nil {
-		return fmt.Errorf("%s: %w", filePath, err)
+		return errors.Wrap(err, filePath)
 	}
 	if len(dataRows) == 0 {
 		// ヘッダーのみ・空ファイルの場合はスキップ
@@ -266,7 +266,7 @@ func parseIntWithDefault(raw string, defaultVal int) (int, error) {
 	}
 	v, err := strconv.Atoi(cleaned)
 	if err != nil {
-		return 0, fmt.Errorf("数値変換エラー (%s): %w", raw, err)
+		return 0, errors.Wrapf(err, "数値変換エラー (%s)", raw)
 	}
 	return v, nil
 }
@@ -277,7 +277,7 @@ func parseFloatWithDefault(raw string, defaultVal float64) (float64, error) {
 	}
 	v, err := utils.ParseCurrencyString(raw)
 	if err != nil {
-		return 0, fmt.Errorf("小数/金額変換エラー (%s): %w", raw, err)
+		return 0, errors.Wrapf(err, "小数/金額変換エラー (%s)", raw)
 	}
 	return v, nil
 }
@@ -298,7 +298,7 @@ func parseNullableTime(raw string) (*time.Time, error) {
 	}
 	t, err := utils.ParseFlexibleDate(trimmed)
 	if err != nil {
-		return nil, fmt.Errorf("日時変換エラー (%s): %w", trimmed, err)
+		return nil, errors.Wrapf(err, "日時変換エラー (%s)", trimmed)
 	}
 	return &t, nil
 }
@@ -321,7 +321,7 @@ func formatTimeVal(t time.Time, layout string) string {
 func (h *CsvHandler) writeTableCSV(w io.Writer, targetType string) error {
 	// UTF-8 BOM の書き込み (Excelの文字化け対策)
 	if _, err := w.Write([]byte{0xEF, 0xBB, 0xBF}); err != nil {
-		return err
+		return errors.Wrapf(err, "UTF-8 BOM書き込みエラー (type: %s)", targetType)
 	}
 
 	writer := csv.NewWriter(w)
@@ -457,19 +457,22 @@ func (h *CsvHandler) writeTableCSV(w io.Writer, targetType string) error {
 		err = h.exportPurchaseOrderItems(writer)
 
 	default:
-		return fmt.Errorf("%w: %s", errInvalidExportType, targetType)
+		return errors.Wrapf(errInvalidExportType, "指定種別=%s", targetType)
 	}
 
 	if err != nil {
-		return err
+		return errors.Wrapf(err, "CSV出力データ取得エラー (type: %s)", targetType)
 	}
 
 	writer.Flush()
-	return writer.Error()
+	if err := writer.Error(); err != nil {
+		return errors.Wrapf(err, "CSVフラッシュエラー (type: %s)", targetType)
+	}
+	return nil
 }
 
 // handleExportAllZip は全テーブルごとのCSVを1つのZIPアーカイブにまとめて返却します
-func (h *CsvHandler) handleExportAllZip(w http.ResponseWriter) {
+func (h *CsvHandler) handleExportAllZip(w http.ResponseWriter, r *http.Request) {
 	allTypes := []string{
 		"categories",
 		"sub_categories",
@@ -492,26 +495,26 @@ func (h *CsvHandler) handleExportAllZip(w http.ResponseWriter) {
 		var csvBuf bytes.Buffer
 		if err := h.writeTableCSV(&csvBuf, t); err != nil {
 			_ = zw.Close()
-			http.Error(w, fmt.Sprintf("%s のCSV生成に失敗しました: %v", t, err), http.StatusInternalServerError)
+			writeInternalServerError(w, r, errors.Wrapf(err, "%s のCSV生成に失敗しました", t))
 			return
 		}
 
 		entryWriter, err := zw.Create(fmt.Sprintf("%s.csv", t))
 		if err != nil {
 			_ = zw.Close()
-			http.Error(w, fmt.Sprintf("ZIPエントリ作成に失敗しました (%s): %v", t, err), http.StatusInternalServerError)
+			writeInternalServerError(w, r, errors.Wrapf(err, "ZIPエントリ作成に失敗しました (%s)", t))
 			return
 		}
 
 		if _, err := entryWriter.Write(csvBuf.Bytes()); err != nil {
 			_ = zw.Close()
-			http.Error(w, fmt.Sprintf("ZIP書き込みに失敗しました (%s): %v", t, err), http.StatusInternalServerError)
+			writeInternalServerError(w, r, errors.Wrapf(err, "ZIP書き込みに失敗しました (%s)", t))
 			return
 		}
 	}
 
 	if err := zw.Close(); err != nil {
-		http.Error(w, fmt.Sprintf("ZIPの完了処理に失敗しました: %v", err), http.StatusInternalServerError)
+		writeInternalServerError(w, r, errors.Wrap(err, "ZIPの完了処理に失敗しました"))
 		return
 	}
 
@@ -530,7 +533,7 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 	}
 	targetType := r.URL.Query().Get("type")
 	if targetType == "all" {
-		h.handleExportAllZip(w)
+		h.handleExportAllZip(w, r)
 		return
 	}
 
@@ -541,7 +544,7 @@ func (h *CsvHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeInternalServerError(w, r, err)
 		return
 	}
 
@@ -813,7 +816,7 @@ func (h *CsvHandler) importCategories(header []string, rows [][]string) (*csvImp
 			CategoryName: rr.Get([]string{"category_name", "カテゴリ名"}, 1),
 		}
 		if err := h.categoryService.UpsertCategory(&cat); err != nil {
-			return nil, fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, cat.CategoryID, err)
+			return nil, errors.Wrapf(err, "%d行目 [%s] 登録エラー", i+2, cat.CategoryID)
 		}
 		importedCount++
 	}
@@ -833,7 +836,7 @@ func (h *CsvHandler) importSubCategories(header []string, rows [][]string) (*csv
 			SubCategoryName: rr.Get([]string{"sub_category_name", "中分類名"}, 2),
 		}
 		if err := h.categoryService.UpsertSubCategory(&subCat); err != nil {
-			return nil, fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, subCat.SubCategoryID, err)
+			return nil, errors.Wrapf(err, "%d行目 [%s] 登録エラー", i+2, subCat.SubCategoryID)
 		}
 		importedCount++
 	}
@@ -849,7 +852,7 @@ func (h *CsvHandler) importSmallCategories(header []string, rows [][]string) (*c
 		rr := newCSVRowReader(header, row)
 		sortNum, err := parseIntWithDefault(rr.Get([]string{"sort_num", "ソート順"}, 3), 0)
 		if err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		}
 		smallCat := model.SmallCategory{
 			SmallCategoryID:   rr.Get([]string{"small_category_id", "小分類ID"}, 0),
@@ -859,7 +862,7 @@ func (h *CsvHandler) importSmallCategories(header []string, rows [][]string) (*c
 			Notes:             rr.Get([]string{"notes", "備考"}, 4),
 		}
 		if err := h.categoryService.UpsertSmallCategory(&smallCat); err != nil {
-			return nil, fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, smallCat.SmallCategoryID, err)
+			return nil, errors.Wrapf(err, "%d行目 [%s] 登録エラー", i+2, smallCat.SmallCategoryID)
 		}
 		importedCount++
 	}
@@ -882,7 +885,7 @@ func (h *CsvHandler) importSuppliers(header []string, rows [][]string) (*csvImpo
 			Notes:         rr.Get([]string{"notes", "備考", "住所"}, 5),
 		}
 		if err := h.supplierService.UpsertSupplier(&sup); err != nil {
-			return nil, fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, sup.SupplierID, err)
+			return nil, errors.Wrapf(err, "%d行目 [%s] 登録エラー", i+2, sup.SupplierID)
 		}
 		importedCount++
 	}
@@ -918,7 +921,7 @@ func (h *CsvHandler) importEmployees(header []string, rows [][]string) (*csvImpo
 			EmployeeName: rr.Get([]string{"employee_name", "従業員名"}, 1),
 		}
 		if err := h.employeeService.UpsertEmployee(&emp); err != nil {
-			return nil, fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, emp.EmployeeID, err)
+			return nil, errors.Wrapf(err, "%d行目 [%s] 登録エラー", i+2, emp.EmployeeID)
 		}
 		importedCount++
 	}
@@ -936,7 +939,7 @@ func (h *CsvHandler) importMakers(header []string, rows [][]string) (*csvImportR
 		makerName := rr.Get([]string{"maker_name", "メーカー名"}, 1)
 		m := model.Maker{MakerID: makerID, MakerName: makerName}
 		if err := h.makerService.UpsertMaker(&m); err != nil {
-			return nil, fmt.Errorf("%d行目 [%s] 登録エラー: %w", i+2, makerID, err)
+			return nil, errors.Wrapf(err, "%d行目 [%s] 登録エラー", i+2, makerID)
 		}
 		importedCount++
 	}
@@ -946,14 +949,14 @@ func (h *CsvHandler) importMakers(header []string, rows [][]string) (*csvImportR
 func (h *CsvHandler) importItems(header []string, rows [][]string) (*csvImportResult, error) {
 	existingItems, err := h.itemService.GetAllItems()
 	if err != nil {
-		return nil, fmt.Errorf("既存品目マスタの取得に失敗しました: %w", err)
+		return nil, errors.Wrap(err, "既存品目マスタの取得に失敗しました")
 	}
 
 	var validSmallCategories map[string]struct{}
 	if h.categoryService != nil {
 		smallCats, scErr := h.categoryService.GetAllSmallCategories()
 		if scErr != nil {
-			return nil, fmt.Errorf("小分類マスタの取得に失敗しました: %w", scErr)
+			return nil, errors.Wrap(scErr, "小分類マスタの取得に失敗しました")
 		}
 		if len(smallCats) > 0 {
 			validSmallCategories = make(map[string]struct{}, len(smallCats))
@@ -1006,7 +1009,7 @@ func (h *CsvHandler) importItems(header []string, rows [][]string) (*csvImportRe
 		smallCategoryID := utils.DefaultIfEmpty(utils.NormalizeText(rr.Get([]string{"small_category_id", "小分類ID"}, 1)), "NOT")
 		if validSmallCategories != nil {
 			if _, ok := validSmallCategories[smallCategoryID]; !ok {
-				return nil, fmt.Errorf("%d行目: 存在しない小分類IDです [%s]", i+2, smallCategoryID)
+				return nil, errors.Errorf("%d行目: 存在しない小分類IDです [%s]", i+2, smallCategoryID)
 			}
 		}
 		itemType := utils.DefaultIfEmpty(rr.Get([]string{"item_type", "品目タイプ"}, 2), "PARTS")
@@ -1014,7 +1017,7 @@ func (h *CsvHandler) importItems(header []string, rows [][]string) (*csvImportRe
 		rawMaker := rr.Get([]string{"maker", "メーカー"}, 3)
 		verifiedMakerName, err := h.makerService.ValidateAndGetMakerName(rawMaker)
 		if err != nil {
-			return nil, fmt.Errorf("%d行目: メーカー名検証エラー [%s]: %w", i+2, rawMaker, err)
+			return nil, errors.Wrapf(err, "%d行目: メーカー名検証エラー [%s]", i+2, rawMaker)
 		}
 
 		hasPurchasePriceCol := rr.HasColumn([]string{"purchase_price", "仕入値"})
@@ -1023,10 +1026,10 @@ func (h *CsvHandler) importItems(header []string, rows [][]string) (*csvImportRe
 			rawPurchaseStr := rr.Get([]string{"purchase_price", "仕入値"}, -1)
 			purchasePrice, err = parseFloatWithDefault(rawPurchaseStr, 0.0)
 			if err != nil {
-				return nil, fmt.Errorf("%d行目: %w", i+2, err)
+				return nil, errors.Wrapf(err, "%d行目", i+2)
 			}
 			if purchasePrice < 0 {
-				return nil, fmt.Errorf("%d行目: 仕入値は0以上で指定してください", i+2)
+				return nil, errors.Errorf("%d行目: 仕入値は0以上で指定してください", i+2)
 			}
 		}
 
@@ -1037,7 +1040,7 @@ func (h *CsvHandler) importItems(header []string, rows [][]string) (*csvImportRe
 		if rawSupplier != "" || purchasePrice > 0 {
 			supplierID, err = h.supplierService.ValidateAndGetSupplierID(rawSupplier)
 			if err != nil {
-				return nil, fmt.Errorf("%d行目: 仕入先検証エラー [%s]: %w", i+2, rawSupplier, err)
+				return nil, errors.Wrapf(err, "%d行目: 仕入先検証エラー [%s]", i+2, rawSupplier)
 			}
 		}
 
@@ -1048,7 +1051,7 @@ func (h *CsvHandler) importItems(header []string, rows [][]string) (*csvImportRe
 		if rawSelling := rr.Get([]string{"selling_price", "売価"}, -1); rawSelling != "" {
 			sellingPrice, err = parseFloatWithDefault(rawSelling, 0.0)
 			if err != nil {
-				return nil, fmt.Errorf("%d行目: %w", i+2, err)
+				return nil, errors.Wrapf(err, "%d行目", i+2)
 			}
 		} else if hasPurchasePriceCol {
 			sellingPrice = math.Round(purchasePrice * 1.7)
@@ -1057,14 +1060,14 @@ func (h *CsvHandler) importItems(header []string, rows [][]string) (*csvImportRe
 		var sellingPriceUpdatedAt time.Time
 		if rawDate := rr.Get([]string{"selling_price_updated_at", "売価更新日", "仕入値更新日"}, 9); rawDate != "" {
 			if rawDate == "0000-00-00" || strings.HasPrefix(rawDate, "0000-") || strings.HasPrefix(rawDate, "0000/") {
-				return nil, fmt.Errorf("%d行目: 無効な売価更新日です [%s]", i+2, rawDate)
+				return nil, errors.Errorf("%d行目: 無効な売価更新日です [%s]", i+2, rawDate)
 			}
 			parsedDate, err := utils.ParseFlexibleDate(rawDate)
 			if err != nil {
-				return nil, fmt.Errorf("%d行目: 日付パースエラー [%s]: %w", i+2, rawDate, err)
+				return nil, errors.Wrapf(err, "%d行目: 日付パースエラー [%s]", i+2, rawDate)
 			}
 			if parsedDate.IsZero() || parsedDate.Year() < 1900 {
-				return nil, fmt.Errorf("%d行目: 無効な売価更新日です [%s]", i+2, rawDate)
+				return nil, errors.Errorf("%d行目: 無効な売価更新日です [%s]", i+2, rawDate)
 			}
 			sellingPriceUpdatedAt = parsedDate
 		} else {
@@ -1074,7 +1077,7 @@ func (h *CsvHandler) importItems(header []string, rows [][]string) (*csvImportRe
 
 		reorderPoint, err := parseIntWithDefault(rr.Get([]string{"reorder_point", "発注点"}, 10), 0)
 		if err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		}
 
 		isAssetManaged := parseBoolFlexible(rr.Get([]string{"is_asset_managed", "個体管理対象"}, 11))
@@ -1083,7 +1086,7 @@ func (h *CsvHandler) importItems(header []string, rows [][]string) (*csvImportRe
 		if itemID == "" {
 			nextID, err := h.itemService.GenerateNextItemID(smallCategoryID)
 			if err != nil {
-				return nil, fmt.Errorf("%d行目: 採番エラー: %w", i+2, err)
+				return nil, errors.Wrapf(err, "%d行目: 採番エラー", i+2)
 			}
 			itemID = nextID
 		}
@@ -1103,12 +1106,12 @@ func (h *CsvHandler) importItems(header []string, rows [][]string) (*csvImportRe
 			IsAssetManaged:        isAssetManaged,
 		}
 		if createdAt, err := parseNullableTime(rr.Get([]string{"created_at"}, -1)); err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		} else if createdAt != nil {
 			item.CreatedAt = *createdAt
 		}
 		if updatedAt, err := parseNullableTime(rr.Get([]string{"updated_at"}, -1)); err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		} else if updatedAt != nil {
 			item.UpdatedAt = *updatedAt
 		}
@@ -1130,7 +1133,7 @@ func (h *CsvHandler) importItems(header []string, rows [][]string) (*csvImportRe
 				))
 				continue
 			}
-			return nil, fmt.Errorf("%d行目 [%s] 品目登録エラー: %w", i+2, item.ItemID, upsertErr)
+			return nil, errors.Wrapf(upsertErr, "%d行目 [%s] 品目登録エラー", i+2, item.ItemID)
 		}
 
 		// 同一CSV内での後続行との重複も検知できるようメモリ上の既存リストへ追加
@@ -1147,7 +1150,7 @@ func (h *CsvHandler) importItems(header []string, rows [][]string) (*csvImportRe
 				PackingUnitQty:     1,
 			}
 			if err := h.supplierService.UpsertSupplierItem(&supplierItem); err != nil {
-				return nil, fmt.Errorf("%d行目 [%s] 取扱設定登録エラー: %w", i+2, itemID, err)
+				return nil, errors.Wrapf(err, "%d行目 [%s] 取扱設定登録エラー", i+2, itemID)
 			}
 
 			itemPrice := model.ItemPrice{
@@ -1158,7 +1161,7 @@ func (h *CsvHandler) importItems(header []string, rows [][]string) (*csvImportRe
 				RevisionReason: "CSV一括インポート初期登録",
 			}
 			if err := h.supplierService.AddItemPrice(&itemPrice); err != nil {
-				return nil, fmt.Errorf("%d行目 [%s] 単価履歴登録エラー: %w", i+2, itemID, err)
+				return nil, errors.Wrapf(err, "%d行目 [%s] 単価履歴登録エラー", i+2, itemID)
 			}
 		}
 	}
@@ -1194,27 +1197,27 @@ func (h *CsvHandler) importSupplierItems(header []string, rows [][]string) (*csv
 			continue
 		}
 		if supplierID == "" || itemID == "" {
-			return nil, fmt.Errorf("%d行目: 仕入先IDと品目コードは共に必須です", i+2)
+			return nil, errors.Errorf("%d行目: 仕入先IDと品目コードは共に必須です", i+2)
 		}
 
 		leadTimeDays, err := parseIntWithDefault(rr.Get([]string{"lead_time_days", "標準納入日数"}, 3), 0)
 		if err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		}
 		minOrderQty, err := parseIntWithDefault(rr.Get([]string{"min_order_qty", "最小発注数量"}, 4), 0)
 		if err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		}
 		packingUnitQty, err := parseIntWithDefault(rr.Get([]string{"packing_unit_qty", "梱包単位数量"}, 5), 0)
 		if err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		}
 		latestPrice, err := parseFloatWithDefault(rr.Get([]string{"latest_purchase_price", "初期仕入単価", "最終取扱単価"}, 7), 0.0)
 		if err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		}
 		if latestPrice < 0 {
-			return nil, fmt.Errorf("%d行目: 仕入単価は0以上で指定してください", i+2)
+			return nil, errors.Errorf("%d行目: 仕入単価は0以上で指定してください", i+2)
 		}
 
 		supplierItem := model.SupplierItem{
@@ -1230,7 +1233,7 @@ func (h *CsvHandler) importSupplierItems(header []string, rows [][]string) (*csv
 
 		// 再インポート時に単価履歴(item_prices)へ現在時刻のレコードが重複追加されないよう取扱設定のみ更新する
 		if err := h.supplierService.UpsertSupplierItemOnly(&supplierItem); err != nil {
-			return nil, fmt.Errorf("%d行目 [%s - %s] DB登録エラー: %w", i+2, supplierID, itemID, err)
+			return nil, errors.Wrapf(err, "%d行目 [%s - %s] DB登録エラー", i+2, supplierID, itemID)
 		}
 		importedCount++
 	}
@@ -1251,25 +1254,25 @@ func (h *CsvHandler) importItemPrices(header []string, rows [][]string) (*csvImp
 			continue
 		}
 		if supplierID == "" || itemID == "" {
-			return nil, fmt.Errorf("%d行目: 仕入先IDと品目コードは共に必須です", i+2)
+			return nil, errors.Errorf("%d行目: 仕入先IDと品目コードは共に必須です", i+2)
 		}
 
 		priceID, err := parseIntWithDefault(rr.Get([]string{"price_id", "単価履歴ID"}, 0), 0)
 		if err != nil || priceID < 0 {
-			return nil, fmt.Errorf("%d行目: 単価履歴IDが不正です", i+2)
+			return nil, errors.Errorf("%d行目: 単価履歴IDが不正です", i+2)
 		}
 		purchasePrice, err := parseFloatWithDefault(rr.Get([]string{"purchase_price", "仕入単価"}, 3), 0.0)
 		if err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		}
 
 		rawStartDate := rr.Get([]string{"start_date", "適用開始日"}, 4)
 		if rawStartDate == "" {
-			return nil, fmt.Errorf("%d行目: 適用開始日(start_date)は必須です", i+2)
+			return nil, errors.Errorf("%d行目: 適用開始日(start_date)は必須です", i+2)
 		}
 		parsedStartDate, err := utils.ParseFlexibleDate(rawStartDate)
 		if err != nil || parsedStartDate.IsZero() || parsedStartDate.Year() < 1900 {
-			return nil, fmt.Errorf("%d行目: 適用開始日の形式が不正です [%s]", i+2, rawStartDate)
+			return nil, errors.Errorf("%d行目: 適用開始日の形式が不正です [%s]", i+2, rawStartDate)
 		}
 		startDate := time.Date(parsedStartDate.Year(), parsedStartDate.Month(), parsedStartDate.Day(), 0, 0, 0, 0, time.Local)
 
@@ -1282,18 +1285,18 @@ func (h *CsvHandler) importItemPrices(header []string, rows [][]string) (*csvImp
 			RevisionReason: rr.Get([]string{"revision_reason", "改定理由"}, 5),
 		}
 		if createdAt, err := parseNullableTime(rr.Get([]string{"created_at"}, -1)); err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		} else if createdAt != nil {
 			itemPrice.CreatedAt = *createdAt
 		}
 		if updatedAt, err := parseNullableTime(rr.Get([]string{"updated_at"}, -1)); err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		} else if updatedAt != nil {
 			itemPrice.UpdatedAt = *updatedAt
 		}
 
 		if err := h.supplierService.UpsertItemPriceFromCSV(&itemPrice); err != nil {
-			return nil, fmt.Errorf("%d行目 単価履歴登録エラー: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目 単価履歴登録エラー", i+2)
 		}
 		importedCount++
 	}
@@ -1310,11 +1313,11 @@ func (h *CsvHandler) importPurchaseOrders(header []string, rows [][]string) (*cs
 
 		orderID, err := parseIntWithDefault(rr.Get([]string{"order_id", "発注ID"}, 0), 0)
 		if err != nil || orderID < 0 {
-			return nil, fmt.Errorf("%d行目: 発注IDが不正です", i+2)
+			return nil, errors.Errorf("%d行目: 発注IDが不正です", i+2)
 		}
 		shippingFee, err := parseFloatWithDefault(rr.Get([]string{"shipping_fee", "送料"}, 4), 0.0)
 		if err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		}
 
 		po := model.PurchaseOrder{
@@ -1327,18 +1330,18 @@ func (h *CsvHandler) importPurchaseOrders(header []string, rows [][]string) (*cs
 			Notes:       rr.Get([]string{"notes", "発注備考", "備考"}, 6),
 		}
 		if createdAt, err := parseNullableTime(rr.Get([]string{"created_at"}, 7)); err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		} else if createdAt != nil {
 			po.CreatedAt = *createdAt
 		}
 		if updatedAt, err := parseNullableTime(rr.Get([]string{"updated_at"}, 8)); err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		} else if updatedAt != nil {
 			po.UpdatedAt = *updatedAt
 		}
 
 		if err := h.purchaseOrderService.UpsertOrderFromCSV(&po); err != nil {
-			return nil, fmt.Errorf("%d行目 発注ヘッダー登録エラー: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目 発注ヘッダー登録エラー", i+2)
 		}
 		importedCount++
 	}
@@ -1355,11 +1358,11 @@ func (h *CsvHandler) importPurchaseOrderSites(header []string, rows [][]string) 
 
 		orderSiteID, err := parseIntWithDefault(rr.Get([]string{"order_site_id", "現場グループID"}, 0), 0)
 		if err != nil || orderSiteID < 0 {
-			return nil, fmt.Errorf("%d行目: 現場グループIDが不正です", i+2)
+			return nil, errors.Errorf("%d行目: 現場グループIDが不正です", i+2)
 		}
 		orderID, err := parseIntWithDefault(rr.Get([]string{"order_id", "発注ID"}, 1), 0)
 		if err != nil || orderID <= 0 {
-			return nil, fmt.Errorf("%d行目: 有効な発注ID(order_id)を指定してください", i+2)
+			return nil, errors.Errorf("%d行目: 有効な発注ID(order_id)を指定してください", i+2)
 		}
 
 		site := model.PurchaseOrderSite{
@@ -1369,18 +1372,18 @@ func (h *CsvHandler) importPurchaseOrderSites(header []string, rows [][]string) 
 			AssignedEmployeeID: rr.Get([]string{"assigned_employee_id", "現場担当者ID"}, 3),
 		}
 		if createdAt, err := parseNullableTime(rr.Get([]string{"created_at"}, 4)); err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		} else if createdAt != nil {
 			site.CreatedAt = *createdAt
 		}
 		if updatedAt, err := parseNullableTime(rr.Get([]string{"updated_at"}, 5)); err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		} else if updatedAt != nil {
 			site.UpdatedAt = *updatedAt
 		}
 
 		if err := h.purchaseOrderService.UpsertOrderSiteFromCSV(&site); err != nil {
-			return nil, fmt.Errorf("%d行目 発注現場登録エラー: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目 発注現場登録エラー", i+2)
 		}
 		importedCount++
 	}
@@ -1397,18 +1400,18 @@ func (h *CsvHandler) importPurchaseOrderItems(header []string, rows [][]string) 
 
 		orderItemID, err := parseIntWithDefault(rr.Get([]string{"order_item_id", "明細ID"}, 0), 0)
 		if err != nil || orderItemID < 0 {
-			return nil, fmt.Errorf("%d行目: 明細IDが不正です", i+2)
+			return nil, errors.Errorf("%d行目: 明細IDが不正です", i+2)
 		}
 		orderID, err := parseIntWithDefault(rr.Get([]string{"order_id", "発注ID"}, 1), 0)
 		if err != nil || orderID <= 0 {
-			return nil, fmt.Errorf("%d行目: 有効な発注ID(order_id)を指定してください", i+2)
+			return nil, errors.Errorf("%d行目: 有効な発注ID(order_id)を指定してください", i+2)
 		}
 
 		var orderSiteIDPtr *int
 		if siteRaw := rr.Get([]string{"order_site_id", "現場グループID"}, 2); siteRaw != "" {
 			sid, err := parseIntWithDefault(siteRaw, 0)
 			if err != nil || sid < 0 {
-				return nil, fmt.Errorf("%d行目: 現場グループIDが不正です", i+2)
+				return nil, errors.Errorf("%d行目: 現場グループIDが不正です", i+2)
 			}
 			if sid > 0 {
 				orderSiteIDPtr = &sid
@@ -1417,23 +1420,23 @@ func (h *CsvHandler) importPurchaseOrderItems(header []string, rows [][]string) 
 
 		qty, err := parseIntWithDefault(rr.Get([]string{"quantity", "数量"}, 4), 0)
 		if err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		}
 		unitPrice, err := parseFloatWithDefault(rr.Get([]string{"unit_price", "単価"}, 5), 0.0)
 		if err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		}
 		shippingFee, err := parseFloatWithDefault(rr.Get([]string{"shipping_fee", "送料"}, 6), 0.0)
 		if err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		}
 		receivedAt, err := parseNullableTime(rr.Get([]string{"received_at", "入荷日時"}, 7))
 		if err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		}
 		shippedAt, err := parseNullableTime(rr.Get([]string{"shipped_at", "発送日時"}, 8))
 		if err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		}
 
 		poi := model.PurchaseOrderItem{
@@ -1453,18 +1456,18 @@ func (h *CsvHandler) importPurchaseOrderItems(header []string, rows [][]string) 
 			Unit:        rr.Get([]string{"unit", "単位"}, -1),
 		}
 		if createdAt, err := parseNullableTime(rr.Get([]string{"created_at"}, 10)); err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		} else if createdAt != nil {
 			poi.CreatedAt = *createdAt
 		}
 		if updatedAt, err := parseNullableTime(rr.Get([]string{"updated_at"}, 11)); err != nil {
-			return nil, fmt.Errorf("%d行目: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目", i+2)
 		} else if updatedAt != nil {
 			poi.UpdatedAt = *updatedAt
 		}
 
 		if err := h.purchaseOrderService.UpsertOrderItemFromCSV(&poi); err != nil {
-			return nil, fmt.Errorf("%d行目 発注明細登録エラー: %w", i+2, err)
+			return nil, errors.Wrapf(err, "%d行目 発注明細登録エラー", i+2)
 		}
 		importedCount++
 	}

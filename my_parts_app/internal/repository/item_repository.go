@@ -1,10 +1,10 @@
 package repository
 
 import (
-	"errors"
 	"my_parts_app/internal/model"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -39,7 +39,7 @@ func (r *itemRepository) UpsertItem(item *model.Item) error {
 	if updatedAt.IsZero() {
 		updatedAt = time.Now()
 	}
-	return r.db.Clauses(clause.OnConflict{
+	if err := r.db.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "item_id"}},
 		DoUpdates: clause.Assignments(map[string]interface{}{
 			"small_category_id":        item.SmallCategoryID,
@@ -55,17 +55,22 @@ func (r *itemRepository) UpsertItem(item *model.Item) error {
 			"is_asset_managed":         item.IsAssetManaged,
 			"updated_at":               updatedAt,
 		}),
-	}).Create(item).Error
+	}).Create(item).Error; err != nil {
+		return errors.Wrapf(err, "品目登録・更新エラー (ItemID: %s)", item.ItemID)
+	}
+	return nil
 }
 
 func (r *itemRepository) GetAllItems() ([]model.Item, error) {
 	var list []model.Item
-	err := r.db.Table("items i").
+	if err := r.db.Table("items i").
 		Select("i.*, sc.small_category_name AS small_category_name").
 		Joins("LEFT JOIN small_categories sc ON i.small_category_id = sc.small_category_id").
 		Order("i.item_id ASC").
-		Scan(&list).Error
-	return list, err
+		Scan(&list).Error; err != nil {
+		return nil, errors.Wrap(err, "全品目取得エラー")
+	}
+	return list, nil
 }
 
 func (r *itemRepository) GetItemByID(id string) (*model.Item, error) {
@@ -78,7 +83,7 @@ func (r *itemRepository) GetItemByID(id string) (*model.Item, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrapf(err, "品目取得エラー (ItemID: %s)", id)
 	}
 	return &i, nil
 }
@@ -94,19 +99,23 @@ func (r *itemRepository) GetItemByItemNumber(itemNumber string) (*model.Item, er
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrapf(err, "品目取得エラー (ItemNumber: %s)", itemNumber)
 	}
 	return &i, nil
 }
 
 func (r *itemRepository) GetCountByPrefix(prefix string) (int, error) {
 	var count int64
-	err := r.db.Model(&model.Item{}).Where("item_id LIKE ?", prefix+"%").Count(&count).Error
-	return int(count), err
+	if err := r.db.Model(&model.Item{}).Where("item_id LIKE ?", prefix+"%").Count(&count).Error; err != nil {
+		return 0, errors.Wrapf(err, "品目ID件数取得エラー (prefix: %s)", prefix)
+	}
+	return int(count), nil
 }
 
 func (r *itemRepository) GetItemIDsByPrefix(prefix string) ([]string, error) {
 	var ids []string
-	err := r.db.Model(&model.Item{}).Where("item_id LIKE ?", prefix+"%").Pluck("item_id", &ids).Error
-	return ids, err
+	if err := r.db.Model(&model.Item{}).Where("item_id LIKE ?", prefix+"%").Pluck("item_id", &ids).Error; err != nil {
+		return nil, errors.Wrapf(err, "品目ID一覧取得エラー (prefix: %s)", prefix)
+	}
+	return ids, nil
 }

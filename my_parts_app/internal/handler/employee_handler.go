@@ -22,7 +22,7 @@ func (h *EmployeeHandler) HandleEmployees(w http.ResponseWriter, r *http.Request
 	case http.MethodGet:
 		list, err := h.service.GetAllEmployees()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeInternalServerError(w, r, err)
 			return
 		}
 		json.NewEncoder(w).Encode(list)

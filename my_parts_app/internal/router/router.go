@@ -2,12 +2,13 @@ package router
 
 import (
 	"io/fs"
-	"log"
 	"net/http"
 	"path"
 	"strings"
 
 	"my_parts_app/internal/handler"
+
+	"github.com/cockroachdb/errors"
 )
 
 type Handlers struct {
@@ -24,7 +25,7 @@ type Handlers struct {
 }
 
 // NewRouter ルーティングを設定した ServeMux を返却
-func NewRouter(h Handlers, frontendFS fs.FS) *http.ServeMux {
+func NewRouter(h Handlers, frontendFS fs.FS) (*http.ServeMux, error) {
 	mux := http.NewServeMux()
 
 	// 1. 分類マスタ
@@ -87,7 +88,7 @@ func NewRouter(h Handlers, frontendFS fs.FS) *http.ServeMux {
 	// 9. フロントエンド静的ファイル配信 (SPA対応フォールバック)
 	subFS, err := fs.Sub(frontendFS, "frontend/dist")
 	if err != nil {
-		log.Fatalf("フロントエンド埋め込みエラー: %v", err)
+		return nil, errors.Wrap(err, "フロントエンド埋め込みエラー (frontend/dist)")
 	}
 
 	fileServer := http.FileServer(http.FS(subFS))
@@ -110,5 +111,5 @@ func NewRouter(h Handlers, frontendFS fs.FS) *http.ServeMux {
 		fileServer.ServeHTTP(w, r)
 	})
 
-	return mux
+	return mux, nil
 }

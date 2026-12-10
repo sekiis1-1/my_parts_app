@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/cockroachdb/errors"
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 
@@ -14,7 +15,7 @@ var logWriter io.Writer = os.Stdout
 func InitLogger(logPath string) error {
 	dir := filepath.Dir(logPath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
-		return err
+		return errors.Wrapf(err, "ログディレクトリの作成に失敗しました (dir: %s)", dir)
 	}
 
 	// Lumberjack によるログローテーション設定

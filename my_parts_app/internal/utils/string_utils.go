@@ -1,10 +1,11 @@
 package utils
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cockroachdb/errors"
 )
 
 // ==========================================
@@ -190,8 +191,11 @@ func DefaultIfEmpty(val, defaultVal string) string {
 // ParsePositiveID 文字列から1以上の整数IDをパースして返します
 func ParsePositiveID(raw string) (int, error) {
 	id, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || id <= 0 {
-		return 0, fmt.Errorf("有効なIDを指定してください: %s", raw)
+	if err != nil {
+		return 0, errors.Wrapf(err, "有効なIDを指定してください: %s", raw)
+	}
+	if id <= 0 {
+		return 0, errors.Errorf("有効なIDを指定してください: %s", raw)
 	}
 	return id, nil
 }
@@ -223,7 +227,7 @@ func ParseFlexibleDate(rawDate string) (time.Time, error) {
 	for _, f := range formats {
 		if t, err := time.Parse(f, rawDate); err == nil {
 			if t.Year() <= 0 {
-				return time.Time{}, fmt.Errorf("無効な年が指定されました: %s", rawDate)
+				return time.Time{}, errors.Errorf("無効な年が指定されました: %s", rawDate)
 			}
 			return t, nil
 		}
@@ -259,7 +263,7 @@ func ParseFlexibleDate(rawDate string) (time.Time, error) {
 		}
 	}
 
-	return time.Time{}, fmt.Errorf("日付の解読に失敗しました: %s", rawDate)
+	return time.Time{}, errors.Errorf("日付の解読に失敗しました: %s", rawDate)
 }
 
 // time.Time 型、文字列（YYYY-MM-DD / RFC3339）、その他の型を受け取り、

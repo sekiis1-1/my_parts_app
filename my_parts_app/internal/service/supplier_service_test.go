@@ -1,9 +1,12 @@
 package service
 
 import (
+	"fmt"
 	"my_parts_app/internal/model"
+	"strings"
 	"testing"
 
+	"github.com/cockroachdb/errors"
 	"gorm.io/gorm"
 )
 
@@ -95,5 +98,30 @@ func TestValidateAndGetSupplierID_PreservesNameAndUsesMaxSequence(t *testing.T) 
 	created := repo.suppliers["SUP-8830"]
 	if created.SupplierName != "株式会社HOKUYO商事" {
 		t.Fatalf("expected preserved supplier name '株式会社HOKUYO商事', got %q", created.SupplierName)
+	}
+}
+
+type failingGetAllSuppliersRepo struct {
+	*stubSupplierRepo
+}
+
+func (r *failingGetAllSuppliersRepo) GetAllSuppliers() ([]model.Supplier, error) {
+	return nil, errors.New("db connection lost")
+}
+
+func TestUpsertSupplier_PropagatesGetAllSuppliersError(t *testing.T) {
+	svc := NewSupplierService(&failingGetAllSuppliersRepo{stubSupplierRepo: newStubSupplierRepo()})
+	err := svc.UpsertSupplier(&model.Supplier{
+		SupplierID:   "SUP-010",
+		SupplierName: "テスト仕入先",
+	})
+	if err == nil {
+		t.Fatalf("expected error from GetAllSuppliers, got nil")
+	}
+	if !strings.Contains(err.Error(), "仕入先重複チェック用の既存仕入先取得エラー") {
+		t.Fatalf("expected wrapped context, got %q", err.Error())
+	}
+	if !strings.Contains(fmt.Sprintf("%+v", err), "supplier_service.go") {
+		t.Fatalf("expected stack trace in %%+v, got:\n%+v", err)
 	}
 }

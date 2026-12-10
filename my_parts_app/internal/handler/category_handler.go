@@ -22,7 +22,7 @@ func (h *CategoryHandler) HandleCategories(w http.ResponseWriter, r *http.Reques
 	case http.MethodGet:
 		list, err := h.service.GetAllCategories()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeInternalServerError(w, r, err)
 			return
 		}
 		json.NewEncoder(w).Encode(list)
@@ -59,7 +59,7 @@ func (h *CategoryHandler) HandleSubCategories(w http.ResponseWriter, r *http.Req
 			list, err = h.service.GetSubCategoriesByCategoryID(categoryID)
 		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeInternalServerError(w, r, err)
 			return
 		}
 		if list == nil {
@@ -99,7 +99,7 @@ func (h *CategoryHandler) HandleSmallCategories(w http.ResponseWriter, r *http.R
 			list, err = h.service.GetSmallCategoriesBySubCategoryID(subCategoryID)
 		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeInternalServerError(w, r, err)
 			return
 		}
 		if list == nil {

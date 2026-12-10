@@ -1,10 +1,13 @@
 package service
 
 import (
+	"fmt"
 	"my_parts_app/internal/model"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cockroachdb/errors"
 )
 
 type stubItemRepo struct {
@@ -251,5 +254,45 @@ func TestUpsertItem_ItemTypeValidationAndDefault(t *testing.T) {
 	}
 	if err := svc.UpsertItem(invalidItem); err == nil {
 		t.Fatalf("expected error for invalid item_type, got nil")
+	}
+}
+
+type failingPostSaveGetItemRepo struct {
+	*stubItemRepo
+	failAfterUpsert bool
+}
+
+func (r *failingPostSaveGetItemRepo) GetItemByID(id string) (*model.Item, error) {
+	if r.failAfterUpsert {
+		return nil, errors.New("read failed after upsert")
+	}
+	return r.stubItemRepo.GetItemByID(id)
+}
+
+func (r *failingPostSaveGetItemRepo) UpsertItem(item *model.Item) error {
+	if err := r.stubItemRepo.UpsertItem(item); err != nil {
+		return err
+	}
+	r.failAfterUpsert = true
+	return nil
+}
+
+func TestUpsertItem_PropagatesPostSaveGetItemByIDError(t *testing.T) {
+	repo := &failingPostSaveGetItemRepo{stubItemRepo: newStubItemRepo()}
+	svc := NewItemService(repo)
+
+	err := svc.UpsertItem(&model.Item{
+		SmallCategoryID: "MOT",
+		ItemName:        "再取得エラーテスト",
+		ItemNumber:      "ERR-01",
+	})
+	if err == nil {
+		t.Fatalf("expected error from post-save GetItemByID, got nil")
+	}
+	if !strings.Contains(err.Error(), "保存後の品目再取得エラー") {
+		t.Fatalf("expected wrapped context, got %q", err.Error())
+	}
+	if !strings.Contains(fmt.Sprintf("%+v", err), "item_service.go") {
+		t.Fatalf("expected stack trace in %%+v, got:\n%+v", err)
 	}
 }

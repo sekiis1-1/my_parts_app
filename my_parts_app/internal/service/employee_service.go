@@ -1,11 +1,11 @@
 package service
 
 import (
-	"fmt"
 	"my_parts_app/internal/model"
 	"my_parts_app/internal/repository"
 	"my_parts_app/internal/utils"
 
+	"github.com/cockroachdb/errors"
 	"gorm.io/gorm"
 )
 
@@ -39,12 +39,19 @@ func (s *employeeService) UpsertEmployee(e *model.Employee) error {
 	e.EmployeeID = utils.NormalizeText(e.EmployeeID)
 	e.EmployeeName = utils.NormalizeSymbols(e.EmployeeName)
 	if e.EmployeeID == "" || e.EmployeeName == "" {
-		return fmt.Errorf("従業員IDおよび従業員名は必須です")
+		return errors.New("従業員IDおよび従業員名は必須です")
 	}
-	return s.repo.UpsertEmployee(e)
+	if err := s.repo.UpsertEmployee(e); err != nil {
+		return errors.Wrapf(err, "従業員保存エラー (EmployeeID: %s)", e.EmployeeID)
+	}
+	return nil
 }
 
 // GetAllEmployees は従業員マスタの全レコードを取得します
 func (s *employeeService) GetAllEmployees() ([]model.Employee, error) {
-	return s.repo.GetAllEmployees()
+	list, err := s.repo.GetAllEmployees()
+	if err != nil {
+		return nil, errors.Wrap(err, "従業員一覧取得エラー")
+	}
+	return list, nil
 }

@@ -7,13 +7,15 @@ import (
 	"my_parts_app/internal/model"
 	"os"
 	"path/filepath"
+
+	"github.com/cockroachdb/errors"
 )
 
 // InitSchema はテーブル生成と初期シードデータ投入
 func InitSchema() error {
 	// 外部キー制約の有効化
 	if err := DB.Exec("PRAGMA foreign_keys = ON;").Error; err != nil {
-		return fmt.Errorf("外部キー有効化エラー: %w", err)
+		return errors.Wrap(err, "外部キー有効化エラー")
 	}
 
 	// GORM による全テーブルの自動生成・更新 (AutoMigrate)
@@ -36,7 +38,7 @@ func InitSchema() error {
 		&model.Maker{},
 	)
 	if err != nil {
-		return fmt.Errorf("AutoMigrate スキーマ作成失敗: %w", err)
+		return errors.Wrap(err, "AutoMigrate スキーマ作成失敗")
 	}
 
 	fmt.Println("GORM AutoMigrate スキーマ作成が完了しました")
@@ -53,13 +55,13 @@ type initialCSVTarget struct {
 // 指定された順番で初期CSVファイルを取り込みます
 func ImportInitialCSVFiles(csvHandler *handler.CsvHandler, csvDir string) error {
 	if csvHandler == nil {
-		return fmt.Errorf("csvHandler が nil です")
+		return errors.New("csvHandler が nil です")
 	}
 
 	// すでにデータが存在する場合は初回起動ではないためスキップ
 	var categoryCount int64
 	if err := DB.Model(&model.Category{}).Count(&categoryCount).Error; err != nil {
-		return fmt.Errorf("初回起動判定エラー: %w", err)
+		return errors.Wrap(err, "初回起動判定エラー")
 	}
 	if categoryCount > 0 {
 		log.Printf("[InitialCSV] 既存データが存在するため初期CSVインポートをスキップします (categories: %d件)", categoryCount)
@@ -86,12 +88,12 @@ func ImportInitialCSVFiles(csvHandler *handler.CsvHandler, csvDir string) error 
 	for i, t := range targets {
 		filePath := filepath.Join(csvDir, t.FileName)
 		if _, err := os.Stat(filePath); err != nil {
-			return fmt.Errorf("[%d/%d] %s (%s) の確認に失敗しました: %w", i+1, len(targets), t.Label, filePath, err)
+			return errors.Wrapf(err, "[%d/%d] %s (%s) の確認に失敗しました", i+1, len(targets), t.Label, filePath)
 		}
 
 		log.Printf("[InitialCSV] (%d/%d) %s (%s) を取り込み中...", i+1, len(targets), t.Label, t.FileName)
 		if err := csvHandler.ImportFromFile(t.TargetType, filePath); err != nil {
-			return fmt.Errorf("[%d/%d] %s (%s) のインポート失敗: %w", i+1, len(targets), t.Label, filePath, err)
+			return errors.Wrapf(err, "[%d/%d] %s (%s) のインポート失敗", i+1, len(targets), t.Label, filePath)
 		}
 	}
 

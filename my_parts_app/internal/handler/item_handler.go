@@ -22,7 +22,7 @@ func (h *ItemHandler) HandleItems(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		list, err := h.service.GetAllItems()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeInternalServerError(w, r, err)
 			return
 		}
 		if list == nil {
@@ -61,7 +61,7 @@ func (h *ItemHandler) HandleNextID(w http.ResponseWriter, r *http.Request) {
 	smallCategoryID := r.URL.Query().Get("small_category_id")
 	nextID, err := h.service.GenerateNextItemID(smallCategoryID)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeInternalServerError(w, r, err)
 		return
 	}
 

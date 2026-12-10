@@ -6,6 +6,7 @@ import (
 	"my_parts_app/internal/logger"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
@@ -34,17 +35,17 @@ func InitDB(dbPath string) error {
 		Logger: gormLogger,
 	})
 	if err != nil {
-		return fmt.Errorf("DBオープンエラー: %w", err)
+		return errors.Wrapf(err, "DBオープンエラー (dbPath: %s)", dbPath)
 	}
 
 	// 疎通確認のために基盤の *sql.DB を取得
 	sqlDB, err := DB.DB()
 	if err != nil {
-		return fmt.Errorf("sql.DB取得エラー: %w", err)
+		return errors.Wrap(err, "sql.DB取得エラー")
 	}
 
 	if err := sqlDB.Ping(); err != nil {
-		return fmt.Errorf("DB接続確認エラー: %w", err)
+		return errors.Wrap(err, "DB接続確認エラー")
 	}
 
 	// SQLite の接続プールを1本に固定し、WAL・外部キー設定を全クエリで一貫維持する
@@ -52,10 +53,10 @@ func InitDB(dbPath string) error {
 
 	// WALモードおよび外部キー制約有効化
 	if err := DB.Exec("PRAGMA journal_mode=WAL;").Error; err != nil {
-		return fmt.Errorf("WALモード設定エラー: %w", err)
+		return errors.Wrap(err, "WALモード設定エラー")
 	}
 	if err := DB.Exec("PRAGMA foreign_keys = ON;").Error; err != nil {
-		return fmt.Errorf("外部キー設定エラー: %w", err)
+		return errors.Wrap(err, "外部キー設定エラー")
 	}
 
 	fmt.Println("SQLiteデータベースへの接続に成功しました")

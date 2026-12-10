@@ -22,7 +22,7 @@ func (h *MakerHandler) HandleMakers(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		list, err := h.service.GetAllMakers()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeInternalServerError(w, r, err)
 			return
 		}
 		json.NewEncoder(w).Encode(list)

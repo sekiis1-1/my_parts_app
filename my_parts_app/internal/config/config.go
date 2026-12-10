@@ -3,6 +3,8 @@ package config
 import (
 	"encoding/json"
 	"os"
+
+	"github.com/cockroachdb/errors"
 )
 
 type Config struct {
@@ -29,15 +31,14 @@ func LoadConfig(path string) (*Config, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return cfg, nil // ファイルがなければデフォルト値を採用
+			return cfg, nil // ファイルが存在しない場合のみデフォルト値を採用
 		}
-		// ファイルが無い場合はデフォルト値のまま進める
-		return cfg, nil
+		return nil, errors.Wrapf(err, "設定ファイルのオープンに失敗しました (path: %s)", path)
 	}
 	defer file.Close()
 
 	if err := json.NewDecoder(file).Decode(cfg); err != nil {
-		return nil, err
+		return nil, errors.Wrapf(err, "設定ファイルのJSONデコードに失敗しました (path: %s)", path)
 	}
 
 	return cfg, nil

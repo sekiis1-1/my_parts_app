@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 
 	"my_parts_app"
 	"my_parts_app/internal/backup"
@@ -16,28 +17,37 @@ import (
 	"my_parts_app/internal/router"
 	"my_parts_app/internal/service"
 
+	"github.com/cockroachdb/errors"
 	"github.com/common-nighthawk/go-figure"
 )
 
 func main() {
+	if err := run(); err != nil {
+		// 最上位エントリーポイントでのみスタックトレース付きでログ出力し、終了コード1で終了する
+		log.Printf("アプリケーション起動/実行エラー:\n%+v", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	// 1. 設定読み込み
 	cfg, err := config.LoadConfig("config.json")
 	if err != nil {
-		log.Fatalf("設定ファイル読み込みエラー: %v", err)
+		return errors.Wrap(err, "設定ファイル読み込みエラー")
 	}
 
 	// ログの初期化（DBやサーバー起動処理の前に設定）
 	if err := logger.InitLogger(cfg.LogPath); err != nil {
-		log.Fatalf("ログ初期化エラー: %v", err)
+		return errors.Wrap(err, "ログ初期化エラー")
 	}
 
 	if err := database.InitDB(cfg.DBPath); err != nil {
-		log.Fatalf("DB初期化エラー: %v", err)
+		return errors.Wrap(err, "DB初期化エラー")
 	}
 	defer database.CloseDB()
 
 	if err := database.InitSchema(); err != nil {
-		log.Fatalf("スキーマ初期化エラー: %v", err)
+		return errors.Wrap(err, "スキーマ初期化エラー")
 	}
 
 	// 3. バックアップタスク開始
@@ -99,7 +109,7 @@ func main() {
 
 	// 初回起動時の初期CSVファイル取込
 	if err := database.ImportInitialCSVFiles(csvHandler, "seed_csv"); err != nil {
-		log.Fatalf("初期CSVインポートエラー: %v", err)
+		return errors.Wrap(err, "初期CSVインポートエラー")
 	}
 
 	// 5. ルーター構築
@@ -115,7 +125,10 @@ func main() {
 		Csv:           csvHandler,
 		PurchaseOrder: poHandler,
 	}
-	appRouter := router.NewRouter(handlers, my_parts_app.FrontendFS)
+	appRouter, err := router.NewRouter(handlers, my_parts_app.FrontendFS)
+	if err != nil {
+		return errors.Wrap(err, "ルーター初期化エラー")
+	}
 
 	// 6. アスキーアート表示
 	myFigure1 := figure.NewFigure("Elevator", "doom", true)
@@ -131,6 +144,7 @@ func main() {
 	fmt.Printf("==================================================\n")
 
 	if err := http.ListenAndServe(addr, appRouter); err != nil {
-		log.Fatalf("サーバー起動失敗: %v", err)
+		return errors.Wrapf(err, "サーバー起動失敗 (addr: %s)", addr)
 	}
+	return nil
 }

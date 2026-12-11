@@ -15,8 +15,8 @@ Thumbs.db
 
 # === Go関連のビルド成果物 ===
 # ビルドによって生成される実行ファイル（WindowsのexeやMac/Linuxのバイナリ）
-./*.exe
-./*.exe~
+*.exe
+*.exe~
 *.dll
 *.so
 *.dylib
@@ -34,6 +34,7 @@ config.json
 **/dist/
 
 # 本番環境ログファイル等
+logs/
 *.log
 
 # 開発ツールの設定（VS Codeなどを使う場合、個人の好みに依存するため除外が推奨）
@@ -45,3 +46,10 @@ config.json
 
 # drive
 .tmp.driveupload
+
+# テスト用jsonファイル
+test.json
+*_test.json
+
+# rules
+.agents/rules/*
